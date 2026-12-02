@@ -63,16 +63,45 @@
 
                 <div id="conv-fenetre" class="d-none">
                     <div class="sed-fenetre">
-                        <div class="sed-fenetre-entete">
-                            <div class="fw-bold" id="conv-titre"></div>
-                            <small class="text-muted" id="conv-membres"></small>
-                        </div>
+                        <div class="sed-fenetre-entete d-flex justify-content-between align-items-start gap-2">
+    <div>
+        <div class="fw-bold" id="conv-titre"></div>
+        <small class="text-muted" id="conv-membres"></small>
+    </div>
+    <button type="button" id="btn-participants" class="btn btn-sm btn-outline-info">
+        <i class="fas fa-users-gear me-1"></i> Participants
+    </button>
+</div>
+
+{{-- Panneau de gestion des participants --}}
+<div id="panneau-participants" class="border-bottom p-3 d-none">
+    <div class="fw-bold mb-2">Participants</div>
+    <ul id="pc-membres" class="list-unstyled mb-3"></ul>
+
+    <div id="pc-zone-ajout" class="d-none">
+        <label for="pc-recherche" class="form-label fw-bold mb-1">Ajouter des agents</label>
+        <input type="search" id="pc-recherche" class="form-control form-control-sm mb-2"
+            placeholder="Rechercher un agent, un organisme, un pays…">
+        <div id="pc-agents" class="sed-nc-agents mb-2"></div>
+        <button type="button" id="pc-ajouter" class="btn btn-sm btn-success">
+            <i class="fas fa-user-plus me-1"></i> Ajouter la sélection
+        </button>
+        <div class="small text-muted mt-1">
+            Les nouveaux participants ne liront que les messages envoyés à partir de maintenant.
+        </div>
+    </div>
+
+    <hr class="my-3">
+    <button type="button" id="pc-quitter" class="btn btn-sm btn-outline-danger">
+        <i class="fas fa-right-from-bracket me-1"></i> Quitter la conversation
+    </button>
+</div>
 
                         <div id="conv-messages" class="sed-messages"></div>
 
                         <div id="zone-saisie" class="sed-saisie d-none">
                             <div class="row g-2 align-items-end">
-                                <div class="col-md-3">
+                                {{-- <div class="col-md-3">
                                     <label for="msg-niveau" class="form-label small mb-1">Classification</label>
                                     <select id="msg-niveau" class="form-select form-select-sm">
                                         <option value="1">Public</option>
@@ -80,7 +109,9 @@
                                         <option value="3">Confidentiel</option>
                                         <option value="4">Secret</option>
                                     </select>
-                                </div>
+                                </div> --}}
+                                <input type="hidden" id="msg-niveau" name="niveau" value="2">
+                                
                                 <div class="col-md-7">
                                     <textarea id="msg-texte" class="form-control" rows="2"
                                         placeholder="Votre message… (Ctrl + Entrée pour envoyer)"></textarea>

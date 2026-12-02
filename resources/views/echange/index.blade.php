@@ -5,9 +5,12 @@
     Compatible avec les identifiants UUID.
 --}}
 <x-admin>
-@section('title')
-    <span style="color: #fff;">Échanges sécurisés</span>
-@endsection
+    {{-- @section('title')
+        <span style="color: #fff;">Échanges sécurisés</span>
+    @endsection --}}
+
+    @section('title', 'Échanges sécurisés')
+
     {{-- Messages flash --}}
     @foreach (['success' => ['check-circle', 'success'], 'warning' => ['exclamation-triangle', 'warning'], 'error' => ['exclamation-circle', 'danger']] as $clef => [$icone, $classe])
         @if (session($clef))
@@ -44,22 +47,22 @@
             <ul class="nav nav-pills gap-2" id="echange-nav">
                 <li class="nav-item">
                     <a class="nav-link" href="#/conversations">
-                        <i class="fas fa-comments me-1"></i> Messages
+                        <i class="fas fa-comments me-1"></i> Messagerie instantanée
                     </a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link" href="#/documents">
-                        <i class="fas fa-file-shield me-1"></i> Documents
+                        <i class="fas fa-file-shield me-1"></i> Echanges de documents
                     </a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link" href="#/echanges">
-                        <i class="fas fa-database me-1"></i> Données
+                        <i class="fas fa-database me-1"></i> Echanges d'informations
                     </a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link" href="#/trousseau">
-                        <i class="fas fa-key me-1"></i> Trousseau
+                        <i class="fas fa-key me-1"></i> Clé privée
                     </a>
                 </li>
                 @if ($admin)
@@ -201,13 +204,24 @@
                 display: none;
             }
 
-            .sed-toast.success { background: #0f9d58; }
-            .sed-toast.error { background: #d93025; }
-            .sed-toast.info { background: #1e88e5; }
+            .sed-toast.success {
+                background: #0f9d58;
+            }
 
-            .sed-statut.valideur, .sed-statut.attente {
-    background: rgba(255, 179, 0, .15); color: #ffb300; border: 1px solid rgba(255, 179, 0, .4);
-}
+            .sed-toast.error {
+                background: #d93025;
+            }
+
+            .sed-toast.info {
+                background: #1e88e5;
+            }
+
+            .sed-statut.valideur,
+            .sed-statut.attente {
+                background: rgba(255, 179, 0, .15);
+                color: #ffb300;
+                border: 1px solid rgba(255, 179, 0, .4);
+            }
         </style>
     @endsection
 
@@ -219,15 +233,15 @@
              * Les UUID sont transmis comme chaînes de caractères.
              */
             window.APP = @js([
-                'csrf' => csrf_token(),
-                'api' => url('/echange/api'),
-                'admin' => (bool) $admin,
-                'maxDocMo' => 20,   // doit rester <= upload_max_filesize (php.ini) et DocumentController::MAX_KO
-                'agent' => [
-                    'id' => (string) $agent->id,
-                    'nom' => $agent->nom,
-                ],
-            ]);
+    'csrf' => csrf_token(),
+    'api' => url('/echange/api'),
+    'admin' => (bool) $admin,
+    'maxDocMo' => 20, // doit rester <= upload_max_filesize (php.ini) et DocumentController::MAX_KO
+    'agent' => [
+        'id' => (string) $agent->id,
+        'nom' => $agent->nom,
+    ],
+]);
 
             /* ===================== TOAST (utilisé par app.js) ===================== */
             function showToast(message, type = 'success') {
@@ -267,19 +281,22 @@
         </script>
 
         {{-- Bibliothèques locales : aucun script tiers pour le chiffrement --}}
-                <script src="{{ asset('js/echange/sodium.js') }}"
+        <script src="{{ asset('js/echange/sodium.js') }}"
             onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
         <script src="{{ asset('js/echange/echange.js') }}"
             onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
-            <script src="{{ asset('js/echange/echange-documents.js') }}"></script>
+        <script src="{{ asset('js/echange/echange-documents.js') }}"></script>
 
-        <script src="{{ asset('js/echange/app.js') }}"
-            onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
-            {{-- // Si, une fois la page chargée, l'interface n'a pas démarré, on le dit clairement --}}
+        <script src="{{ asset('js/echange/app.js') }}" onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))">
+        </script>
+
+        <script>
             window.addEventListener('load', function() {
                 setTimeout(function() {
                     if (!window.__sedAppPret && !document.querySelector('#sed-erreur-js:not(.d-none)')) {
-                        sedErreur("L'interface n'a pas démarré. Ouvrez la console du navigateur (F12) pour voir l'erreur.");
+                        sedErreur(
+                            "L'interface n'a pas démarré. Ouvrez la console du navigateur (F12) pour voir l'erreur."
+                        );
                     }
                 }, 1500);
             });

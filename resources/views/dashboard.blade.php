@@ -3,6 +3,7 @@
     Variables (ProfileController::tableauAdmin) :
       $user, $agent, $agentActif, $stats, $graphique, $derniersEchanges, $activiteRecente,
       $fileTraitement, $repartitions
+    $stats accepte en plus (CompteursNotifications::pour) : messages, documents_nouveaux, documents_a_valider.
     Seuls des chiffres et des métadonnées sont affichés : le contenu des échanges est chiffré de bout en bout.
 --}}
 <x-admin>
@@ -10,15 +11,11 @@
 
     @section('css')
         <style>
-             /* Titre de la page en blanc */
-        .pagetitle h1,
-        .page-title,
-        .content-header h1,
-        h1.page-title {
-            color: #fff !important;
-        }
+            .pagetitle h1,
+            .page-title,
+            .content-header h1,
+            h1.page-title { color: #fff !important; }
 
-        .sed-dash { font-variant-numeric: tabular-nums; --rouge: #f87171; --ambre: #f2b705; --vert: #4ade80; --bleu: #60a5fa; }
             .sed-dash { font-variant-numeric: tabular-nums; --rouge: #f87171; --ambre: #f2b705; --vert: #4ade80; --bleu: #60a5fa; }
             .sed-dash .panel { background: rgba(10, 25, 47, .92); border: 1px solid rgba(0, 212, 255, .2); border-radius: 6px; margin-bottom: 1.25rem; }
             .sed-dash .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 1rem; border-bottom: 1px solid rgba(0, 212, 255, .15); }
@@ -26,7 +23,7 @@
             .sed-dash .panel-head a, .sed-dash .panel-head span { font-size: .85rem; }
             .sed-dash .panel-body { padding: 1rem; }
             .sed-dash .vide { padding: 2rem 1rem; text-align: center; color: #7a9cc0; margin: 0; }
-            
+            .sed-dash a:focus-visible, .sed-dash button:focus-visible { outline: 2px solid #00d4ff; outline-offset: 2px; }
 
             /* Bandeau d'habilitation : couleur selon le niveau de l'agent */
             .sed-dash .bandeau {
@@ -35,17 +32,35 @@
                 background: rgba(10, 25, 47, .92); border: 1px solid rgba(0, 212, 255, .2); border-left: 6px solid var(--niveau, #60a5fa);
             }
             .sed-dash .bandeau strong { color: #fff; }
-            .sed-dash .bandeau .meta { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; color: #9bb6d6; }
+            .sed-dash .bandeau .meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.5rem; color: #9bb6d6; }
             .sed-dash .bandeau button { background: none; border: 1px solid rgba(0, 212, 255, .3); color: #cfe3ff; border-radius: 4px; padding: .15rem .65rem; font-size: .85rem; }
             .sed-dash .bandeau button:hover { background: rgba(0, 212, 255, .12); color: #fff; }
+            .sed-dash .bandeau .live { display: inline-flex; align-items: center; gap: .4rem; }
+            .sed-dash .bandeau .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--vert); }
+            .sed-dash .bandeau .live.coupe::before { background: var(--ambre); }
 
             .sed-dash .identite h1 { font-size: 1.7rem; font-weight: 600; margin: 0 0 .75rem; color: #fff; }
 
             /* Situation */
             .sed-dash .situation { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: center; justify-content: space-between; padding: 1rem 1.25rem; margin-bottom: 1.25rem; border-radius: 6px; background: rgba(10, 25, 47, .92); border: 1px solid rgba(0, 212, 255, .2); border-left: 6px solid #28c76f; }
-            .sed-dash .situation.urgent { background: rgba(239, 68, 68, .1); border-color: rgba(239, 68, 68, .45); border-left-color: #ef4444; }
+            .sed-dash .situation.urgent { background: rgba(239, 68, 68, .1); border-color: rgba(239, 68, 68, .45); border-left-color: #ef4444; animation: sed-veille 2.4s ease-in-out infinite; }
             .sed-dash .situation .titre { font-size: 1.3rem; font-weight: 600; color: #fff; margin: 0; }
             .sed-dash .situation .detail { margin: .2rem 0 0; color: #9bb6d6; }
+            @keyframes sed-veille { 0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } 50% { box-shadow: 0 0 0 4px rgba(239, 68, 68, .22); } }
+
+            /* À faire maintenant : une ligne de tâches, mise à jour en direct */
+            .sed-dash .a-faire { display: flex; flex-wrap: wrap; gap: .6rem; padding: .85rem 1rem; }
+            .sed-dash .a-faire .tache {
+                display: inline-flex; align-items: center; gap: .6rem; padding: .45rem .8rem .45rem .5rem;
+                border-radius: 999px; text-decoration: none; color: #e6f1ff;
+                background: rgba(15, 31, 61, .9); border: 1px solid rgba(0, 212, 255, .25);
+            }
+            .sed-dash .a-faire .tache:hover { color: #fff; background: rgba(0, 212, 255, .12); border-color: rgba(0, 212, 255, .5); text-decoration: none; }
+            .sed-dash .a-faire .tache .n { min-width: 1.7rem; height: 1.7rem; padding: 0 .4rem; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-weight: 700; font-size: .85rem; color: #0a192f; background: var(--bleu); }
+            .sed-dash .a-faire .tache.t-danger .n { background: var(--rouge); }
+            .sed-dash .a-faire .tache.t-warn .n { background: var(--ambre); }
+            .sed-dash .a-faire .tache.t-ok .n { background: var(--vert); }
+            .sed-dash .a-faire-vide { margin: 0; padding: .85rem 1rem; color: #7a9cc0; }
 
             /* Registre */
             .sed-dash .registre { display: flex; flex-wrap: wrap; }
@@ -75,22 +90,13 @@
             .sed-dash .barre { display: flex; height: 10px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, .08); }
             .sed-dash .barre span { display: block; height: 100%; }
             .sed-dash .legende { list-style: none; margin: .6rem 0 0; padding: 0; font-size: .9rem; }
-            .sed-dash .legende li { display: flex; justify-content: space-between; padding: .15rem 0; }
+            .sed-dash .legende li { display: flex; justify-content: space-between; padding: .15rem 0; color: #fff; }
             .sed-dash .legende i { display: inline-block; width: .65rem; height: .65rem; border-radius: 2px; margin-right: .5rem; }
             .sed-dash .groupe + .groupe { margin-top: 1.25rem; }
             .sed-dash .groupe h3 { font-size: .9rem; font-weight: 600; margin: 0 0 .5rem; color: #cfe3ff; }
 
-            .sed-dash .echanges th { font-weight: 600; font-size: .85rem; white-space: nowrap; }
-            .sed-dash .echanges td { vertical-align: middle; }
-            .sed-dash .echanges tr.nouveau td:first-child { box-shadow: inset 3px 0 0 var(--sed-cyan); font-weight: 600; }
-
-            .sed-dash .journal { list-style: none; margin: 0; padding: 0; }
-            .sed-dash .journal li { padding: .6rem 1rem .6rem 2rem; position: relative; border-bottom: 1px solid rgba(0, 212, 255, .1); }
-            .sed-dash .journal li:last-child { border-bottom: 0; }
-            .sed-dash .journal li::before { content: ""; position: absolute; left: 1rem; top: 1.05rem; width: 7px; height: 7px; border-radius: 50%; background: var(--sed-cyan); }
-            .sed-dash .journal .qui { font-size: .85rem; color: #7a9cc0; }
-
             @media (max-width: 767px) { .sed-dash .cellule { border-right: 0; border-bottom: 1px solid rgba(0, 212, 255, .15); } }
+            @media (prefers-reduced-motion: reduce) { .sed-dash .situation.urgent { animation: none; } }
         </style>
     @endsection
 
@@ -100,8 +106,6 @@
         $agentActif = (bool) ($agentActif ?? false);
         $stats = $stats ?? [];
         $graphique = $graphique ?? ['labels' => [], 'messages' => [], 'documents' => [], 'donnees' => []];
-        $derniersEchanges = $derniersEchanges ?? collect();
-        $activiteRecente = $activiteRecente ?? collect();
         $fileTraitement = $fileTraitement ?? collect();
         $repartitions = $repartitions ?? ['priorite' => [], 'niveau' => []];
 
@@ -129,21 +133,20 @@
         $priorites = [
             'urgente' => ['Urgente', 'danger', '#ef4444'], 'haute' => ['Haute', 'warning', '#f2b705'], 'normale' => ['Normale', 'secondary', '#60a5fa'],
         ];
-        $statuts = ['nouveau' => ['Nouveau', 'primary'], 'lu' => ['Lu', 'secondary'], 'traite' => ['Traité', 'success'], 'rejete' => ['Rejeté', 'danger'], 'emis' => ['Envoyé', 'info']];
-        $actionsAudit = [
-            'page.ouverte' => 'Ouverture de la page', 'cle.enregistree' => 'Clé publique enregistrée',
-            'conversation.creee' => 'Conversation créée', 'message.envoye' => 'Message envoyé',
-            'document.depose' => 'Document déposé', 'document.telecharge' => 'Document téléchargé',
-            'donnees.envoyees' => 'Données envoyées', 'donnees.lu' => 'Données lues',
-            'donnees.traite' => 'Données traitées', 'donnees.rejete' => 'Données rejetées', 'donnees.photo' => 'Photo consultée',
-            'admin.agent.cree' => 'Agent créé', 'admin.agent.modifie' => 'Agent modifié', 'admin.cle.revoquee' => 'Clé révoquée',
-            'admin.organisme.cree' => 'Organisme créé', 'admin.organisme.modifie' => 'Organisme modifié',
-            'admin.organisme.supprime' => 'Organisme supprimé',
-        ];
 
         $niveauAgent = $agent ? ($niveaux[$agent->habilitation] ?? null) : null;
         $plusAncien = $s('plus_ancien') ? \Illuminate\Support\Carbon::parse($s('plus_ancien')) : null;
         $depuisPlusAncien = $plusAncien ? ', le plus ancien depuis ' . $plusAncien->diffForHumans(null, true) : '';
+
+        // À faire maintenant : [clé live, valeur, classe, libellé singulier, libellé pluriel, lien]
+        // Les clés « messages », « documents_nouveaux » et « documents_a_valider » sont rafraîchies en direct.
+        $taches = [
+            ['urgentes', $s('donnees_urgentes'), 't-danger', 'échange urgent', 'échanges urgents', $page('#/echanges')],
+            ['documents_a_valider', $s('documents_a_valider'), 't-warn', 'document à valider', 'documents à valider', $page('#/documents')],
+            ['messages', $s('messages'), '', 'message non lu', 'messages non lus', $page('#/conversations')],
+            ['documents_nouveaux', $s('documents_nouveaux'), 't-ok', 'document à télécharger', 'documents à télécharger', $page('#/documents')],
+        ];
+        $aucuneTache = collect($taches)->sum(fn ($t) => $t[1]) === 0;
 
         $envois = $s('donnees_envoyees') + $s('documents_deposes');
         $registre = [
@@ -190,8 +193,8 @@
                     </span>
                 </div>
                 <div class="meta">
-                    <span>Actualisé à {{ now()->format('H:i') }}</span>
-                    <button type="button" onclick="location.reload()">Actualiser</button>
+                    <span class="live" id="live-etat" role="status">Compteurs à {{ now()->format('H:i') }}</span>
+                    <button type="button" onclick="location.reload()">Recharger le tableau</button>
                 </div>
             </div>
         @endif
@@ -238,6 +241,23 @@
                     <a href="{{ $page() }}" class="btn btn-primary">Ouvrir les échanges sécurisés</a>
                 </section>
             @endif
+
+            {{-- ============ À FAIRE MAINTENANT (compteurs en direct) ============ --}}
+            <section class="panel" aria-label="À faire maintenant">
+                <div class="panel-head"><h2>À faire maintenant</h2></div>
+                <div class="a-faire" id="a-faire">
+                    @foreach ($taches as [$cle, $n, $ton, $un, $plusieurs, $href])
+                        <a class="tache {{ $ton }} {{ $n > 0 ? '' : 'd-none' }}" href="{{ $href }}" data-live="{{ $cle }}"
+                           data-un="{{ $un }}" data-plusieurs="{{ $plusieurs }}">
+                            <span class="n">{{ $n }}</span>
+                            <span class="lib">{{ $pl($n, $un, $plusieurs) }}</span>
+                        </a>
+                    @endforeach
+                </div>
+                <p class="a-faire-vide {{ $aucuneTache ? '' : 'd-none' }}" id="a-faire-vide">
+                    Rien ne vous attend. Les messages non lus, documents à télécharger ou à valider apparaîtront ici.
+                </p>
+            </section>
 
             {{-- ============ REGISTRE ============ --}}
             <section class="panel" aria-label="Mon activité">
@@ -310,35 +330,6 @@
                             @endif
                         </div>
                     </section>
-
-                    {{-- <section class="panel">
-                        <div class="panel-head"><h2>Derniers échanges de données</h2><a href="{{ $page('#/echanges') }}">Tout voir</a></div>
-                        <div class="table-responsive">
-                            <table class="table table-hover mb-0 echanges">
-                                <thead>
-                                    <tr><th>Type</th><th>Priorité</th><th>Classification</th><th>Expéditeur</th><th>Date</th><th>Statut</th></tr>
-                                </thead>
-                                <tbody>
-                                    @forelse ($derniersEchanges as $e)
-                                        @php
-                                            $envoye = $e->expediteur_id === $agent->id;
-                                            $statut = $e->destinataires->first()?->statut ?? 'emis';
-                                        @endphp
-                                        <tr class="{{ ! $envoye && $statut === 'nouveau' ? 'nouveau' : '' }}">
-                                            <td class="text-nowrap">{{ $types[$e->type] ?? $e->type }}</td>
-                                            <td><span class="badge badge-{{ $priorites[$e->priorite][1] ?? 'secondary' }}">{{ $priorites[$e->priorite][0] ?? $e->priorite }}</span></td>
-                                            <td><span class="badge badge-{{ $niveaux[$e->niveau][1] ?? 'secondary' }}">{{ $niveaux[$e->niveau][0] ?? 'Niveau ' . $e->niveau }}</span></td>
-                                            <td>{{ $envoye ? 'Moi' : ($e->expediteur?->nom ?? 'Inconnu') }}</td>
-                                            <td class="text-nowrap text-muted">{{ $e->created_at?->format('d/m/Y H:i') }}</td>
-                                            <td><span class="badge badge-{{ $statuts[$statut][1] ?? 'secondary' }}">{{ $statuts[$statut][0] ?? $statut }}</span></td>
-                                        </tr>
-                                    @empty
-                                        <tr><td colspan="6" class="vide">Aucun échange de données pour le moment.</td></tr>
-                                    @endforelse
-                                </tbody>
-                            </table>
-                        </div>
-                    </section> --}}
                 </div>
 
                 {{-- ============ COLONNE DROITE ============ --}}
@@ -367,14 +358,14 @@
                                         <div class="barre" role="img" aria-label="{{ $titre }}">
                                             @foreach ($categories as $cle => [$libelle, $couleur])
                                                 @if (($donnees[$cle] ?? 0) > 0)
-                                                    <span style="width:{{ round($donnees[$cle] * 100 / $total, 1) }}%;background:{{ $couleur }}" title="{{ $libelle }} : {{ $donnees[$cle] }}" ></span>
+                                                    <span style="width:{{ round($donnees[$cle] * 100 / $total, 1) }}%;background:{{ $couleur }}" title="{{ $libelle }} : {{ $donnees[$cle] }}"></span>
                                                 @endif
                                             @endforeach
                                         </div>
                                         <ul class="legende">
                                             @foreach ($categories as $cle => [$libelle, $couleur])
                                                 @if (($donnees[$cle] ?? 0) > 0)
-                                                    <li><span style="color: #fff"><i style="background:{{ $couleur }}"></i>{{ $libelle }}</span><strong style="color: #fff">{{ $donnees[$cle] }}</strong></li>
+                                                    <li><span><i style="background:{{ $couleur }}"></i>{{ $libelle }}</span><strong>{{ $donnees[$cle] }}</strong></li>
                                                 @endif
                                             @endforeach
                                         </ul>
@@ -394,40 +385,70 @@
                                     <canvas id="graphTraitement" role="img" aria-label="Données traitées et à traiter"></canvas>
                                 </div>
                                 <ul class="legende">
-                                    <li><span><i style="background:#28c76f"></i><span style="color: #fff">Traitées</span></span><strong style="color: #fff">{{ $s('donnees_traitees') }}</strong></li>
-                                    <li><span><i style="background:#f2b705"></i><span style="color: #fff">À traiter</span></span><strong style="color: #fff">{{ $s('donnees_a_traiter') }}</strong></li>
+                                    <li><span><i style="background:#28c76f"></i>Traitées</span><strong>{{ $s('donnees_traitees') }}</strong></li>
+                                    <li><span><i style="background:#f2b705"></i>À traiter</span><strong>{{ $s('donnees_a_traiter') }}</strong></li>
                                 </ul>
                             @endif
                         </div>
                     </section>
-
-                    {{-- @if ($estAdmin)
-                        <section class="panel">
-                            <div class="panel-head"><h2>Journal d’audit</h2><a href="{{ $page('#/admin') }}">Consulter</a></div>
-                            <ul class="journal">
-                                @forelse ($activiteRecente as $j)
-                                    <li>
-                                        <div>{{ $actionsAudit[$j->action] ?? $j->action }}</div>
-                                        <div class="qui">{{ $j->agent?->nom ?? 'Système' }}, {{ \Illuminate\Support\Carbon::parse($j->created_at)->diffForHumans() }}</div>
-                                    </li>
-                                @empty
-                                    <li class="vide">Aucune action consignée.</li>
-                                @endforelse
-                            </ul>
-                        </section>
-                    @endif --}}
                 </div>
             </div>
         @endunless
     </div>
 
-    {{-- ============ GRAPHIQUES ============ --}}
     @if ($agentActif)
         <script>
             (function () {
+                /* ===================== COMPTEURS EN DIRECT ===================== */
+                // Mêmes chiffres que les pastilles du menu des échanges sécurisés (métadonnées seulement, trousseau fermé ou non).
+                var URL_NOTIFS = @json(url('/echange/api/notifications'));
+                var INTERVALLE = 20000;
+
+                function poser(cle, n) {
+                    var t = document.querySelector('#a-faire [data-live="' + cle + '"]');
+                    if (!t) return;
+                    t.querySelector('.n').textContent = n;
+                    t.querySelector('.lib').textContent = n > 1 ? t.dataset.plusieurs : t.dataset.un;
+                    t.classList.toggle('d-none', n <= 0);
+                }
+
+                function majVide() {
+                    var vide = document.getElementById('a-faire-vide');
+                    var visibles = document.querySelectorAll('#a-faire .tache:not(.d-none)').length;
+                    if (vide) vide.classList.toggle('d-none', visibles > 0);
+                }
+
+                function etat(ok) {
+                    var e = document.getElementById('live-etat');
+                    if (!e) return;
+                    e.classList.toggle('coupe', !ok);
+                    e.textContent = ok
+                        ? 'Compteurs à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+                        : 'Compteurs en pause (connexion)';
+                }
+
+                function actualiser() {
+                    if (document.hidden) return;
+                    fetch(URL_NOTIFS, { credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+                        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                        .then(function (d) {
+                            poser('messages', d.messages || 0);
+                            poser('documents_nouveaux', d.documents_nouveaux || 0);
+                            poser('documents_a_valider', d.documents_a_valider || 0);
+                            majVide();
+                            etat(true);
+                        })
+                        .catch(function () { etat(false); });
+                }
+
+                setInterval(actualiser, INTERVALLE);
+                document.addEventListener('visibilitychange', function () { if (!document.hidden) actualiser(); });
+
+                /* ===================== GRAPHIQUES ===================== */
                 var activite = @json($graphique);
                 var traitement = [{{ (int) $s('donnees_traitees') }}, {{ (int) $s('donnees_a_traiter') }}];
                 var texte = '#9bb6d6', grille = 'rgba(0,212,255,.1)';
+                var infobulle = { backgroundColor: '#0a192f', borderColor: 'rgba(0,212,255,.4)', borderWidth: 1, titleColor: '#fff', bodyColor: '#cfe3ff' };
 
                 function dessiner() {
                     var a = document.getElementById('graphActivite');
@@ -445,7 +466,8 @@
                             },
                             options: {
                                 responsive: true, maintainAspectRatio: false,
-                                plugins: { legend: { position: 'bottom', labels: { color: texte, boxWidth: 12 } } },
+                                interaction: { mode: 'index', intersect: false },
+                                plugins: { legend: { position: 'bottom', labels: { color: texte, boxWidth: 12 } }, tooltip: infobulle },
                                 scales: {
                                     x: { ticks: { color: texte }, grid: { display: false } },
                                     y: { beginAtZero: true, ticks: { color: texte, stepSize: 1, precision: 0 }, grid: { color: grille } }
@@ -460,7 +482,7 @@
                         new Chart(t.getContext('2d'), {
                             type: 'doughnut',
                             data: { labels: ['Traitées', 'À traiter'], datasets: [{ data: traitement, backgroundColor: ['#28c76f', '#f2b705'], borderColor: '#0a192f', borderWidth: 2 }] },
-                            options: { responsive: true, maintainAspectRatio: false, cutout: '68%', plugins: { legend: { display: false } } }
+                            options: { responsive: true, maintainAspectRatio: false, cutout: '68%', plugins: { legend: { display: false }, tooltip: infobulle } }
                         });
                     }
                 }
@@ -470,9 +492,16 @@
                 if (window.Chart) {
                     dessiner();
                 } else {
+                    // Fichier local d'abord (public/js/vendor/chart.umd.min.js), CDN en secours
                     var s = document.createElement('script');
-                    s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+                    s.src = @json(asset('js/vendor/chart.umd.min.js'));
                     s.onload = dessiner;
+                    s.onerror = function () {
+                        var c = document.createElement('script');
+                        c.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+                        c.onload = dessiner;
+                        document.head.appendChild(c);
+                    };
                     document.head.appendChild(s);
                 }
             })();

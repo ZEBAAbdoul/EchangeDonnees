@@ -296,7 +296,7 @@
                 onerror="this.src='https://placehold.co/75x75/0a192f/00d4ff?text=SED'">
         </div>
 
-        <div class="title">SED</div>
+        <div class="title">SEI</div>
         <div class="subtitle">Système d'Échange d'Informations</div>
 
         <div class="status-wrap">

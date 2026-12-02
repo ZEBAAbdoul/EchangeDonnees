@@ -7,6 +7,7 @@ use App\Http\Controllers\Echange\DocumentController;
 use App\Http\Controllers\Echange\EchangeController;
 use App\Http\Controllers\Echange\EchangeDonneesController;
 use App\Http\Controllers\Echange\MessageController;
+use App\Http\Controllers\Echange\NotificationController;
 use App\Http\Controllers\Echange\ValidationDocumentController;
 use App\Http\Controllers\Echange\ValidationEchangeController;
 use Illuminate\Support\Facades\Route;
@@ -37,12 +38,17 @@ Route::middleware('auth')->group(function () {
         Route::get('conversations/{conversation}/messages', [MessageController::class, 'index'])->name('messages.index');
         Route::post('conversations/{conversation}/messages', [MessageController::class, 'store'])->name('messages.store');
 
+        // Ajout ou suppression de participants à une conversation (l'auteur est toujours membre)
+        Route::post('/conversations/{conversation}/membres', [ConversationController::class, 'ajouterMembres']);
+        Route::delete('/conversations/{conversation}/membres/{membre}', [ConversationController::class, 'retirerMembre']);
+        Route::post('/conversations/{conversation}/quitter', [ConversationController::class, 'quitter']);
+
         // Documents chiffrés
         Route::get('documents', [DocumentController::class, 'index'])->name('documents.index');
         Route::post('documents', [DocumentController::class, 'store'])->name('documents.store');
         Route::get('documents/{document}/fichier', [DocumentController::class, 'download'])->name('documents.download');
 
-         // Validation des documents destinés à un autre État (décision signée, transmission de la clé, annulation)
+        // Validation des documents destinés à un autre État (décision signée, transmission de la clé, annulation)
         Route::post('documents/{id}/validation', [ValidationDocumentController::class, 'decider'])->name('documents.validation');
         Route::post('documents/{id}/liberer', [ValidationDocumentController::class, 'liberer'])->name('documents.liberer');
         Route::post('documents/{id}/annuler', [ValidationDocumentController::class, 'annuler'])->name('documents.annuler');
@@ -73,5 +79,9 @@ Route::middleware('auth')->group(function () {
 
             Route::get('audit', [AdministrationController::class, 'audit'])->name('audit');
         });
+
+
+        Route::get('/notifications', [NotificationController::class, 'compteurs']);
+        Route::post('/conversations/{conversation}/lu', [NotificationController::class, 'conversationLue']);
     });
 });

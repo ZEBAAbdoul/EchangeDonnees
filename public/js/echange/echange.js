@@ -375,11 +375,24 @@
         annuaire: () => requete("GET", "/agents"),
         enregistrerCle: (pub) => requete("POST", "/cles", pub),
         conversations: () => requete("GET", "/conversations"),
+        notifications: () => requete("GET", "/notifications"),
+        conversationLue: (id) =>
+            requete("POST", "/conversations/" + id + "/lu", {}),
         creerConversation: (membres, titre) =>
             requete("POST", "/conversations", {
                 membres: membres,
                 titre: titre || null,
             }),
+
+        ajouterMembres: (id, membres) =>
+            requete("POST", "/conversations/" + id + "/membres", {
+                membres: membres,
+            }),
+        retirerMembre: (id, membre) =>
+            requete("DELETE", "/conversations/" + id + "/membres/" + membre),
+        quitterConversation: (id) =>
+            requete("POST", "/conversations/" + id + "/quitter", {}),
+
         messages: (convId, page) =>
             requete(
                 "GET",

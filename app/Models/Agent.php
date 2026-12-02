@@ -40,6 +40,12 @@ class Agent extends Model
         return (bool) $this->est_admin;
     }
 
+    /** Pays de l'agent (via son organisme). */
+    public function etatId(): ?string
+    {
+        return $this->organisme?->etat_id;
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

@@ -46,6 +46,7 @@ class User extends Authenticatable
         'password',
         'mode',
         'email_verified_at', // utile si vérification email
+        'etat_id',
     ];
 
     /**
@@ -218,7 +219,17 @@ class User extends Authenticatable
     }
 
     public function agent(): HasOne
-{
-    return $this->hasOne(Agent::class, 'user_id');
-}
+    {
+        return $this->hasOne(Agent::class, 'user_id');
+    }
+
+    public function etat()
+    {
+        return $this->belongsTo(Etat::class);
+    }
+
+    public function scopeDeLEtat($query, $etatId)
+    {
+        return $query->where('etat_id', $etatId);
+    }
 }

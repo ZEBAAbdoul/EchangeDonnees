@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Redirect;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use App\Support\Echange\CompteursNotifications;
 
 class ProfileController extends Controller
 {
@@ -37,10 +38,8 @@ class ProfileController extends Controller
     {
         $user = auth()->user();
 
-        // rescue() : si les tables du module d'échanges n'existent pas encore,
-        // le tableau de bord s'affiche quand même, sans chiffres.
         $agent = rescue(
-            fn () => Agent::with(['organisme.etat', 'cleActive'])->where('user_id', $user->id)->first(),
+            fn() => Agent::with(['organisme.etat', 'cleActive'])->where('user_id', $user->id)->first(),
             null,
             false
         );
@@ -48,32 +47,37 @@ class ProfileController extends Controller
 
         $stats = [];
         $graphique = $this->graphiqueVide();
-        $derniersEchanges = collect();
-        $activiteRecente = collect();
         $fileTraitement = collect();
         $repartitions = ['priorite' => [], 'niveau' => []];
 
         if ($agentActif) {
-            $stats = rescue(fn () => $this->statistiquesAgent($agent), [], false);
-            $graphique = rescue(fn () => $this->graphiqueActivite($agent), $this->graphiqueVide(), false);
-            $derniersEchanges = rescue(fn () => $this->derniersEchanges($agent), collect(), false);
-            $fileTraitement = rescue(fn () => $this->fileTraitement($agent), collect(), false);
-            $repartitions = rescue(fn () => $this->repartitions($agent), $repartitions, false);
-            $stats += rescue(fn () => ['plus_ancien' => $this->plusAncien($agent)], [], false);
+            $stats = rescue(fn() => $this->statistiquesAgent($agent), [], false);
+            $graphique = rescue(fn() => $this->graphiqueActivite($agent), $this->graphiqueVide(), false);
+            $fileTraitement = rescue(fn() => $this->fileTraitement($agent), collect(), false);
+            $repartitions = rescue(fn() => $this->repartitions($agent), $repartitions, false);
+            $stats += rescue(fn() => ['plus_ancien' => $this->plusAncien($agent)], [], false);
+
+            // Mêmes compteurs que les pastilles du menu : messages non lus, documents à télécharger / à valider
+            $c = rescue(fn() => CompteursNotifications::pour($agent), [], false);
+            $stats += [
+                'messages'            => $c['messages'] ?? 0,
+                'documents_nouveaux'  => $c['documents_nouveaux'] ?? 0,
+                'documents_a_valider' => $c['documents_a_valider'] ?? 0,
+            ];
 
             if ($agent->estAdmin()) {
-                $stats += rescue(fn () => $this->statistiquesAdmin(), [], false);
-                $activiteRecente = rescue(
-                    fn () => JournalAudit::with('agent:id,nom')->orderByDesc('created_at')->limit(8)->get(),
-                    collect(),
-                    false
-                );
+                $stats += rescue(fn() => $this->statistiquesAdmin(), [], false);
             }
         }
 
         return view('dashboard', compact(
-            'user', 'agent', 'agentActif', 'stats', 'graphique', 'derniersEchanges', 'activiteRecente',
-            'fileTraitement', 'repartitions'
+            'user',
+            'agent',
+            'agentActif',
+            'stats',
+            'graphique',
+            'fileTraitement',
+            'repartitions'
         ));
     }
 
@@ -84,13 +88,13 @@ class ProfileController extends Controller
         $rang = ['urgente' => 0, 'haute' => 1, 'normale' => 2];
 
         return EchangeDonnees::query()
-            ->whereHas('destinataires', fn ($q) => $q->where('agent_id', $agent->id)->whereIn('statut', ['nouveau', 'lu']))
+            ->whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id)->whereIn('statut', ['nouveau', 'lu']))
             ->with([
                 'expediteur:id,nom',
-                'destinataires' => fn ($q) => $q->where('agent_id', $agent->id),
+                'destinataires' => fn($q) => $q->where('agent_id', $agent->id),
             ])
             ->get()
-            ->sortBy(fn ($e) => [$rang[$e->priorite] ?? 3, $e->created_at?->timestamp ?? 0])
+            ->sortBy(fn($e) => [$rang[$e->priorite] ?? 3, $e->created_at?->timestamp ?? 0])
             ->take(8)
             ->values();
     }
@@ -99,15 +103,15 @@ class ProfileController extends Controller
     private function plusAncien(Agent $agent): ?string
     {
         return EchangeDonnees::query()
-            ->whereHas('destinataires', fn ($q) => $q->where('agent_id', $agent->id)->whereIn('statut', ['nouveau', 'lu']))
+            ->whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id)->whereIn('statut', ['nouveau', 'lu']))
             ->min('created_at');
     }
 
     /** Répartition des échanges reçus par priorité et par niveau de classification. */
     private function repartitions(Agent $agent): array
     {
-        $recus = fn () => EchangeDonnees::query()
-            ->whereHas('destinataires', fn ($q) => $q->where('agent_id', $agent->id)->where('statut', '!=', 'emis'));
+        $recus = fn() => EchangeDonnees::query()
+            ->whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id)->where('statut', '!=', 'emis'));
 
         return [
             'priorite' => $recus()->selectRaw('priorite, count(*) as n')->groupBy('priorite')->pluck('n', 'priorite')->all(),
@@ -123,20 +127,20 @@ class ProfileController extends Controller
 
         $recus = EchangeDonneesDestinataire::where('agent_id', $agent->id)->where('statut', '!=', 'emis');
         $docsRecus = DocumentDestinataire::where('agent_id', $agent->id)
-            ->whereHas('document', fn ($q) => $q->where('expediteur_id', '!=', $agent->id));
+            ->whereHas('document', fn($q) => $q->where('expediteur_id', '!=', $agent->id));
 
         return [
             'conversations'           => $conversations->count(),
             'messages_total'          => (clone $messages)->count(),
             'messages_recus_7j'       => (clone $messages)->where('expediteur_id', '!=', $agent->id)
-                                            ->where('created_at', '>=', now()->subDays(7))->count(),
+                ->where('created_at', '>=', now()->subDays(7))->count(),
 
             'donnees_recues'          => (clone $recus)->count(),
             'donnees_nouvelles'       => (clone $recus)->where('statut', 'nouveau')->count(),
             'donnees_a_traiter'       => (clone $recus)->whereIn('statut', ['nouveau', 'lu'])->count(),
             'donnees_traitees'        => (clone $recus)->whereIn('statut', ['traite', 'rejete'])->count(),
             'donnees_urgentes'        => (clone $recus)->whereIn('statut', ['nouveau', 'lu'])
-                                            ->whereHas('echange', fn ($q) => $q->where('priorite', 'urgente'))->count(),
+                ->whereHas('echange', fn($q) => $q->where('priorite', 'urgente'))->count(),
             'donnees_envoyees'        => EchangeDonnees::where('expediteur_id', $agent->id)->count(),
 
             'documents_recus'         => (clone $docsRecus)->count(),
@@ -152,7 +156,7 @@ class ProfileController extends Controller
             'agents_actifs'   => Agent::where('actif', true)->count(),
             'agents_total'    => Agent::count(),
             'agents_sans_cle' => Agent::where('actif', true)
-                                    ->whereDoesntHave('cles', fn ($q) => $q->whereNull('revoquee_le'))->count(),
+                ->whereDoesntHave('cles', fn($q) => $q->whereNull('revoquee_le'))->count(),
             'organismes'      => Organisme::count(),
             'actions_24h'     => JournalAudit::where('created_at', '>=', now()->subDay())->count(),
         ];
@@ -162,10 +166,10 @@ class ProfileController extends Controller
     private function derniersEchanges(Agent $agent): Collection
     {
         return EchangeDonnees::query()
-            ->whereHas('destinataires', fn ($q) => $q->where('agent_id', $agent->id))
+            ->whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id))
             ->with([
                 'expediteur:id,nom',
-                'destinataires' => fn ($q) => $q->where('agent_id', $agent->id),
+                'destinataires' => fn($q) => $q->where('agent_id', $agent->id),
             ])
             ->orderByDesc('created_at')
             ->limit(6)
@@ -178,11 +182,11 @@ class ProfileController extends Controller
 
     public function getChartData(): JsonResponse
     {
-        $agent = rescue(fn () => Agent::where('user_id', auth()->id())->first(), null, false);
+        $agent = rescue(fn() => Agent::where('user_id', auth()->id())->first(), null, false);
 
         return response()->json(
             $agent && $agent->actif
-                ? rescue(fn () => $this->graphiqueActivite($agent), $this->graphiqueVide(), false)
+                ? rescue(fn() => $this->graphiqueActivite($agent), $this->graphiqueVide(), false)
                 : $this->graphiqueVide()
         );
     }
@@ -196,25 +200,27 @@ class ProfileController extends Controller
     private function graphiqueActivite(Agent $agent): array
     {
         $debut = now()->startOfMonth()->subMonths(5);
-        $mois = collect(range(0, 5))->map(fn ($i) => $debut->copy()->addMonths($i));
+        $mois = collect(range(0, 5))->map(fn($i) => $debut->copy()->addMonths($i));
 
-        $cles = $mois->map(fn ($m) => $m->format('Y-m'))->all();
+        $cles = $mois->map(fn($m) => $m->format('Y-m'))->all();
 
         $parMois = function ($requete) use ($cles, $debut): array {
-            $groupes = $requete->where('created_at', '>=', $debut)->get(['created_at'])
-                ->groupBy(fn ($ligne) => $ligne->created_at->format('Y-m'))
-                ->map->count();
+            $groupes = $requete
+                ->where('created_at', '>=', $debut)
+                ->selectRaw("to_char(created_at, 'YYYY-MM') AS mois, COUNT(*) AS n")
+                ->groupBy('mois')
+                ->pluck('n', 'mois');
 
-            return array_map(fn ($cle) => (int) ($groupes[$cle] ?? 0), $cles);
+            return array_map(fn($cle) => (int) ($groupes[$cle] ?? 0), $cles);
         };
 
         $conversations = $agent->conversations()->pluck('conversations.id');
 
         return [
-            'labels'    => $mois->map(fn ($m) => ucfirst($m->translatedFormat('M Y')))->all(),
+            'labels'    => $mois->map(fn($m) => ucfirst($m->translatedFormat('M Y')))->all(),
             'messages'  => $parMois(Message::whereIn('conversation_id', $conversations)),
-            'documents' => $parMois(Document::whereHas('destinataires', fn ($q) => $q->where('agent_id', $agent->id))),
-            'donnees'   => $parMois(EchangeDonnees::whereHas('destinataires', fn ($q) => $q->where('agent_id', $agent->id))),
+            'documents' => $parMois(Document::whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id))),
+            'donnees'   => $parMois(EchangeDonnees::whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id))),
         ];
     }
 

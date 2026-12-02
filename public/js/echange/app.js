@@ -58,8 +58,6 @@
         try {
             return await fn();
         } catch (e) {
-            console.error(e);
-
             toast(e.message || "Erreur inattendue.", "error");
             console.error(e);
         } finally {
@@ -67,10 +65,75 @@
         }
     }
 
+    /**
+     * Ajoute « Tout cocher », « Tout décocher » et un compteur au-dessus d'une liste de destinataires.
+     * « Tout cocher » ne touche qu'aux agents affichés (le filtre de recherche est respecté) et qui ont une clé :
+     * chercher « ML » puis cliquer sélectionne tout le Mali. « Tout décocher » vide toute la sélection.
+     */
+    function ajouterToutCocher(selListe) {
+        const liste = $(selListe);
+        if (!liste || liste.dataset.toutCocher) return;
+        liste.dataset.toutCocher = "1";
+
+        const barre = el(
+            "div",
+            "d-flex flex-wrap align-items-center gap-2 mb-1",
+        );
+        const bouton = (libelle, classe, icone) => {
+            const b = el("button", "btn btn-sm " + classe);
+            b.type = "button";
+            b.appendChild(el("i", "fas " + icone + " me-1"));
+            b.appendChild(document.createTextNode(libelle));
+            return b;
+        };
+        const bTout = bouton(
+            "Tout cocher",
+            "btn-outline-info",
+            "fa-check-double",
+        );
+        const bRien = bouton(
+            "Tout décocher",
+            "btn-outline-secondary",
+            "fa-xmark",
+        );
+        const compteur = el("span", "small text-muted ms-auto");
+        barre.append(bTout, bRien, compteur);
+        liste.parentNode.insertBefore(barre, liste);
+
+        const cases = () => $$('input[type="checkbox"]', liste);
+        const majCompteur = function () {
+            const n = cases().filter((c) => c.checked).length;
+            compteur.textContent = n ? n + " sélectionné(s)" : "";
+        };
+        const appliquer = function (valeur) {
+            let change = false;
+            cases().forEach(function (c) {
+                if (c.disabled) return; // agent sans clé de chiffrement
+                if (valeur && c.closest(".d-none")) return; // masqué par la recherche
+                if (c.checked !== valeur) {
+                    c.checked = valeur;
+                    change = true;
+                }
+            });
+            // Un seul événement : l'aperçu d'envoi se recalcule une fois
+            if (change)
+                liste.dispatchEvent(new Event("change", { bubbles: true }));
+            majCompteur();
+        };
+
+        bTout.addEventListener("click", () => appliquer(true));
+        bRien.addEventListener("click", () => appliquer(false));
+        liste.addEventListener("change", majCompteur);
+        // La liste est reconstruite à chaque ouverture : le compteur repart de zéro
+        new MutationObserver(majCompteur).observe(liste, { childList: true });
+    }
+
     /* ------------------------------------------------------------------ */
     /*  État                                                               */
     /* ------------------------------------------------------------------ */
     let conversations = [];
+    let nonLusParConv = {}; // id de conversation -> nombre de messages non lus
+    let signatureNotifs = "";
     let courante = null; // conversation ouverte
     let dernierIdAffiche = null; // évite de redessiner si rien n'a changé
     let occupe = false;
@@ -437,6 +500,15 @@
             );
             b.type = "button";
             b.appendChild(el("strong", "", nomConversation(c)));
+            const nonLus = nonLusParConv[c.id] || 0;
+            if (nonLus)
+                b.appendChild(
+                    el(
+                        "span",
+                        "badge bg-danger ms-2 sed-badge-conv",
+                        String(nonLus),
+                    ),
+                );
             b.appendChild(
                 el("small", "", (c.membres || []).length + " participant(s)"),
             );
@@ -450,9 +522,14 @@
     async function chargerConversations() {
         try {
             conversations = await E.api.conversations();
-            if (courante)
-                courante =
-                    conversations.find((c) => c.id === courante.id) || courante;
+            if (courante) {
+                const maj = conversations.find((c) => c.id === courante.id);
+                if (maj) {
+                    maj.pageFinale = courante.pageFinale;
+                    courante = maj;
+                }
+                majEnteteConversation();
+            }
             rendreListe();
         } catch (e) {
             toast(
@@ -558,6 +635,13 @@
         if (!courante || courante.id !== id) return; // l'utilisateur a changé de conversation entre-temps
         courante.pageFinale = page;
 
+        if (
+            !document.hidden &&
+            vueDemandee() === "conversations" &&
+            (nonLusParConv[id] || 0) > 0
+        )
+            marquerLue(id);
+
         const dernier = res.messages.length
             ? res.messages[res.messages.length - 1].id
             : null;
@@ -571,10 +655,8 @@
         dernierIdAffiche = null;
         $("#conv-vide").classList.add("d-none");
         $("#conv-fenetre").classList.remove("d-none");
-        $("#conv-titre").textContent = nomConversation(c);
-        $("#conv-membres").textContent = (c.membres || [])
-            .map((m) => m.nom)
-            .join(", ");
+        fermerPanneauParticipants();
+        majEnteteConversation();
         rendreListe();
         viderMessages("Chargement…");
         try {
@@ -593,6 +675,8 @@
 
         occupe = true;
         await agir($("#btn-envoyer"), async function () {
+            // Liste des participants à jour : les enveloppes de clé en dépendent
+            await chargerConversations();
             await E.messages.envoyer(
                 courante,
                 parseInt($("#msg-niveau").value, 10),
@@ -602,6 +686,192 @@
             await chargerMessages(true);
         });
         occupe = false;
+    }
+
+    /* ---- Gestion des participants ---- */
+    function peutGerer(c) {
+        return !!c && (c.cree_par === APP.agent.id || APP.admin);
+    }
+
+    function majEnteteConversation() {
+        if (!courante) return;
+        const titre = $("#conv-titre");
+        const membres = $("#conv-membres");
+        if (!titre || !membres) return;
+        titre.textContent = nomConversation(courante);
+        membres.textContent = (courante.membres || [])
+            .map((m) => m.nom)
+            .join(", ");
+    }
+
+    function fermerPanneauParticipants() {
+        const p = $("#panneau-participants");
+        if (p) p.classList.add("d-none");
+    }
+
+    async function rendrePanneauParticipants() {
+        if (!courante) return;
+        const gerer = peutGerer(courante);
+
+        // Liste des participants
+        const ul = $("#pc-membres");
+        ul.textContent = "";
+        (courante.membres || []).forEach(function (m) {
+            const li = el(
+                "li",
+                "d-flex align-items-center justify-content-between mb-1",
+            );
+            const nom = el("span", "", m.nom);
+            if (m.id === APP.agent.id)
+                nom.appendChild(
+                    el("span", "badge bg-info text-dark ms-2", "moi"),
+                );
+            if (m.id === courante.cree_par)
+                nom.appendChild(
+                    el("span", "badge bg-secondary ms-2", "créateur"),
+                );
+            li.appendChild(nom);
+
+            if (gerer && m.id !== APP.agent.id) {
+                const b = el("button", "btn btn-sm btn-outline-danger");
+                b.type = "button";
+                b.appendChild(el("i", "fas fa-user-minus me-1"));
+                b.appendChild(document.createTextNode("Retirer"));
+                b.addEventListener("click", function (ev) {
+                    if (
+                        !confirm(
+                            "Retirer " +
+                                m.nom +
+                                " de cette conversation ?\n\n" +
+                                "Il ne recevra plus les nouveaux messages, mais gardera ceux déjà reçus.",
+                        )
+                    )
+                        return;
+                    agir(ev.currentTarget, async function () {
+                        await E.api.retirerMembre(courante.id, m.id);
+                        toast(m.nom + " a été retiré.", "success");
+                        await chargerConversations();
+                        await rendrePanneauParticipants();
+                    });
+                });
+                li.appendChild(b);
+            }
+            ul.appendChild(li);
+        });
+
+        // Zone d'ajout (créateur ou administrateur)
+        const zoneAjout = $("#pc-zone-ajout");
+        zoneAjout.classList.toggle("d-none", !gerer);
+        if (!gerer) return;
+
+        const zone = $("#pc-agents");
+        zone.textContent = "";
+        $("#pc-recherche").value = "";
+        let annuaire;
+        try {
+            annuaire = await E.confiance.charger(true);
+        } catch (e) {
+            toast("Impossible de charger l'annuaire : " + e.message, "error");
+            return;
+        }
+        const dejaLa = new Set((courante.membres || []).map((m) => m.id));
+
+        Array.from(annuaire.values())
+            .filter((a) => !dejaLa.has(a.id))
+            .forEach(function (a) {
+                const item = el("div", "form-check pc-item");
+                item.dataset.recherche = (
+                    a.nom +
+                    " " +
+                    a.organisme +
+                    " " +
+                    a.etat
+                ).toLowerCase();
+                const cb = el("input", "form-check-input");
+                cb.type = "checkbox";
+                cb.value = a.id;
+                cb.id = "pc-" + a.id;
+                cb.disabled = !a.cle_chiffrement;
+                const lab = el(
+                    "label",
+                    "form-check-label",
+                    a.nom +
+                        " — " +
+                        a.organisme +
+                        " (" +
+                        a.etat +
+                        ")" +
+                        (a.cle_chiffrement ? "" : " · pas encore de clé"),
+                );
+                lab.htmlFor = cb.id;
+                item.append(cb, lab);
+                zone.appendChild(item);
+            });
+
+        if (!zone.children.length)
+            zone.appendChild(
+                el("p", "text-muted mb-0", "Tous les agents participent déjà."),
+            );
+    }
+
+    function brancherParticipants() {
+        const btn = $("#btn-participants");
+        if (!btn) {
+            const msg =
+                "La vue des conversations ne gère pas encore les participants : remplacez resources/views/echange/partials/conversations.blade.php par la nouvelle version.";
+            console.warn(msg);
+            if (window.sedErreur) window.sedErreur(msg);
+            return;
+        }
+
+        ajouterToutCocher("#pc-agents");
+
+        btn.addEventListener("click", function () {
+            const p = $("#panneau-participants");
+            p.classList.toggle("d-none");
+            if (!p.classList.contains("d-none")) rendrePanneauParticipants();
+        });
+
+        $("#pc-recherche").addEventListener("input", function (ev) {
+            const q = ev.target.value.trim().toLowerCase();
+            $$(".pc-item").forEach((i) =>
+                i.classList.toggle(
+                    "d-none",
+                    q && i.dataset.recherche.indexOf(q) === -1,
+                ),
+            );
+        });
+
+        $("#pc-ajouter").addEventListener("click", function (ev) {
+            agir(ev.currentTarget, async function () {
+                const ids = $$("#pc-agents input:checked").map((i) => i.value);
+                if (!ids.length)
+                    throw new Error("Sélectionnez au moins un agent.");
+                await E.api.ajouterMembres(courante.id, ids);
+                toast("Participant(s) ajouté(s).", "success");
+                await chargerConversations();
+                await rendrePanneauParticipants();
+            });
+        });
+
+        $("#pc-quitter").addEventListener("click", function (ev) {
+            if (
+                !confirm(
+                    "Quitter cette conversation ? Vous ne recevrez plus ses messages.",
+                )
+            )
+                return;
+            agir(ev.currentTarget, async function () {
+                await E.api.quitterConversation(courante.id);
+                toast("Vous avez quitté la conversation.", "success");
+                courante = null;
+                dernierIdAffiche = null;
+                fermerPanneauParticipants();
+                $("#conv-fenetre").classList.add("d-none");
+                $("#conv-vide").classList.remove("d-none");
+                await chargerConversations();
+            });
+        });
     }
 
     /* ---- Nouvelle conversation ---- */
@@ -668,6 +938,7 @@
     }
 
     function brancherConversations() {
+        ajouterToutCocher("#nc-agents");
         $("#btn-nouvelle-conv").addEventListener(
             "click",
             basculerPanneauNouvelle,
@@ -735,83 +1006,6 @@
             .replace(/^\.+/, "")
             .slice(0, 150);
         return n || "document";
-    }
-
-    let documents = []; // liste déchiffrée, filtrée à l'affichage
-
-    function filtresDocuments() {
-        const val = (sel) => {
-            const n = $(sel);
-            return n ? n.value : "";
-        };
-        return {
-            termes: normaliser(val("#doc-q")).split(/\s+/).filter(Boolean),
-            sens: val("#doc-f-sens"),
-            niveau: val("#doc-f-niveau"),
-            du: val("#doc-f-du"),
-            au: val("#doc-f-au"),
-        };
-    }
-
-    const rechercheDocActive = (f) =>
-        f.termes.length > 0 || !!(f.sens || f.niveau || f.du || f.au);
-
-    /** Texte consultable d'un document (calculé une fois par objet). */
-    function indexDoc(d) {
-        if (d._index !== undefined) return d._index;
-        d._index = [
-            d.nom,
-            d.type,
-            d.expediteur && d.expediteur.nom,
-            ...(d.destinataires || []).map((x) => x.agent && x.agent.nom),
-        ]
-            .filter(Boolean)
-            .map(normaliser)
-            .join(" ");
-        return d._index;
-    }
-
-    function correspondDoc(d, f) {
-        if (f.sens && d.sens !== f.sens) return false;
-        if (f.niveau && String(d.niveau) !== f.niveau) return false;
-        if (f.du || f.au) {
-            const t = d.date ? new Date(d.date).getTime() : NaN;
-            if (isNaN(t)) return false;
-            if (f.du && t < new Date(f.du + "T00:00:00").getTime())
-                return false;
-            if (f.au && t > new Date(f.au + "T23:59:59.999").getTime())
-                return false;
-        }
-        if (!f.termes.length) return true;
-        const texte = indexDoc(d);
-        return f.termes.every((t) => texte.indexOf(t) !== -1);
-    }
-
-    function rendreListeDocuments() {
-        const f = filtresDocuments();
-        const actif = rechercheDocActive(f);
-        const lignes = documents.filter((d) => correspondDoc(d, f));
-        const compteur = $("#doc-q-compteur");
-        if (compteur)
-            compteur.textContent = actif
-                ? lignes.length + " résultat(s) sur " + documents.length
-                : "";
-        rendreDocuments(lignes, actif);
-    }
-
-    function reinitialiserRechercheDocs() {
-        [
-            "#doc-q",
-            "#doc-f-sens",
-            "#doc-f-niveau",
-            "#doc-f-du",
-            "#doc-f-au",
-        ].forEach(function (sel) {
-            const n = $(sel);
-            if (n) n.value = "";
-        });
-        const c = $("#doc-q-compteur");
-        if (c) c.textContent = "";
     }
 
     function rendreDocuments(docs) {
@@ -913,6 +1107,7 @@
                         "Document vérifié, déchiffré et téléchargé.",
                         "success",
                     );
+                    majNotifications().catch(function () {});
                 });
             });
             tdAct.appendChild(btn);
@@ -941,58 +1136,20 @@
 
     const essaisLiberationDoc = new Set(); // documents dont la transmission a déjà été tentée dans cette session
 
-    // async function chargerDocuments() {
-    //     if (!E.trousseau.estOuvert()) return;
-    //     try {
-    //         let liste = await E.documents.lister();
-    //         // Reprend en silence une transmission interrompue (expéditeur ou administrateur ayant approuvé)
-    //         if (
-    //             E.documents.libererEnAttente &&
-    //             (await E.documents.libererEnAttente(liste, essaisLiberationDoc))
-    //         ) {
-    //             liste = await E.documents.lister();
-    //         }
-    //         rendreDocuments(liste);
-    //         majBadgeDocuments().catch(function () {});
-    //     } catch (e) {
-    //         toast(
-    //             "Impossible de charger les documents : " + e.message,
-    //             "error",
-    //         );
-    //     }
-    // }
-
     async function chargerDocuments() {
         if (!E.trousseau.estOuvert()) return;
         try {
             let liste = await E.documents.lister();
+            // Reprend en silence une transmission interrompue (expéditeur ou administrateur ayant approuvé)
             if (
                 E.documents.libererEnAttente &&
                 (await E.documents.libererEnAttente(liste, essaisLiberationDoc))
             ) {
                 liste = await E.documents.lister();
             }
-            // Normalisation : aucun champ de liste ne peut être absent au rendu
-            liste = liste.map(function (d) {
-                d.validations = d.validations || [];
-                d.destinataires = d.destinataires || [];
-                d.valideursIndisponibles = d.valideursIndisponibles || [];
-                d.valideursExiges = d.valideursExiges || [];
-                return d;
-            });
-            documents = liste;
-            rendreListeDocuments();
+            rendreDocuments(liste);
             majBadgeDocuments().catch(function () {});
         } catch (e) {
-            console.error(e);
-            // Affiche la trace dans le bandeau rouge de la page
-            if (window.sedErreur)
-                window.sedErreur(
-                    "chargerDocuments : " +
-                        e.message +
-                        " | " +
-                        String(e.stack).split("\n").slice(0, 4).join(" ← "),
-                );
             toast(
                 "Impossible de charger les documents : " + e.message,
                 "error",
@@ -1086,28 +1243,7 @@
             agir(ev.currentTarget, ouvrirDocuments);
         });
 
-        // Recherche dans les documents (effectuée dans le navigateur)
-        const champDocQ = $("#doc-q");
-        if (champDocQ) {
-            let delaiDoc = null;
-            champDocQ.addEventListener("input", function () {
-                clearTimeout(delaiDoc);
-                delaiDoc = setTimeout(rendreListeDocuments, 200);
-            });
-            ["#doc-f-sens", "#doc-f-niveau", "#doc-f-du", "#doc-f-au"].forEach(
-                function (sel) {
-                    const n = $(sel);
-                    if (n) n.addEventListener("change", rendreListeDocuments);
-                },
-            );
-            const razDoc = $("#doc-q-raz");
-            if (razDoc)
-                razDoc.addEventListener("click", function () {
-                    reinitialiserRechercheDocs();
-                    rendreListeDocuments();
-                });
-        }
-
+        ajouterToutCocher("#doc-agents");
         // L'aperçu (validation requise ou non) se met à jour à chaque (dé)sélection d'un destinataire
         $("#doc-agents").addEventListener("change", () =>
             majApercuEnvoi("#doc-apercu-envoi", "#doc-agents"),
@@ -1138,6 +1274,9 @@
                 $$("#doc-agents input:checked").forEach((i) => {
                     i.checked = false;
                 });
+                $("#doc-agents").dispatchEvent(
+                    new Event("change", { bubbles: true }),
+                );
                 const zoneApercu = $("#doc-apercu-envoi");
                 if (zoneApercu) zoneApercu.textContent = "";
                 toast(
@@ -1366,14 +1505,14 @@
         );
     }
 
-    /** Affiche (ou retire) la pastille rouge du menu Documents (documents en attente de ma validation). */
-    function appliquerBadgeDocuments(n) {
-        const lien = $('#echange-nav a[href="#/documents"]');
+    /** Pose ou retire une pastille rouge sur un lien du menu. */
+    function poserBadge(href, classe, n) {
+        const lien = $('#echange-nav a[href="' + href + '"]');
         if (!lien) return;
-        let badge = $(".sed-badge-doc", lien);
+        const badge = $("." + classe, lien);
         if (n && !badge) {
             lien.appendChild(
-                el("span", "badge bg-danger ms-1 sed-badge-doc", String(n)),
+                el("span", "badge bg-danger ms-1 " + classe, String(n)),
             );
         } else if (badge) {
             if (n) badge.textContent = String(n);
@@ -1381,10 +1520,34 @@
         }
     }
 
-    /** Documents à valider : fonctionne même trousseau fermé (l'état de validation n'est pas chiffré). */
-    async function majBadgeDocuments() {
-        const brut = await E.api.documents();
-        appliquerBadgeDocuments(brut.filter(aValider).length);
+    /** Compteurs du menu (messages non lus, documents nouveaux ou à valider) : fonctionne trousseau verrouillé. */
+    async function majNotifications() {
+        const r = await E.api.notifications();
+        nonLusParConv = r.par_conversation || {};
+        poserBadge("#/conversations", "sed-badge-msg", r.messages || 0);
+        poserBadge(
+            "#/documents",
+            "sed-badge-doc",
+            (r.documents_nouveaux || 0) + (r.documents_a_valider || 0),
+        );
+        const signature = JSON.stringify(nonLusParConv);
+        if (signature !== signatureNotifs) {
+            signatureNotifs = signature;
+            rendreListe();
+        }
+    }
+    const majBadgeDocuments = majNotifications; // les appels existants continuent de fonctionner
+
+    /** La conversation affichée est lue : on remet son compteur à zéro. */
+    async function marquerLue(id) {
+        nonLusParConv[id] = 0;
+        rendreListe();
+        try {
+            await E.api.conversationLue(id);
+            await majNotifications();
+        } catch (e) {
+            /* non bloquant */
+        }
     }
 
     function rendreListeDonnees() {
@@ -1688,7 +1851,6 @@
         return b;
     }
 
-    /** Bloc « Validation interétatique » : décisions signées, approbation/refus, relance, annulation. */
     /** Opérations de validation, selon qu'il s'agit d'un échange de données ou d'un document. */
     const OPS_DONNEES = {
         ce: "cet échange",
@@ -1710,6 +1872,7 @@
         rafraichir: () => chargerDocuments(),
     };
 
+    /** Bloc « Validation interétatique » : décisions signées, approbation/refus, relance, annulation. */
     function rendreValidation(d, zoneCible, ops) {
         ops = ops || OPS_DONNEES;
         const zone = zoneCible || $("#don-detail-validation");
@@ -2300,6 +2463,9 @@
         $$("#don-agents input:checked").forEach((i) => {
             i.checked = false;
         });
+        const listeDon = $("#don-agents");
+        if (listeDon)
+            listeDon.dispatchEvent(new Event("change", { bubbles: true }));
         const za = $("#don-apercu-envoi");
         if (za) za.textContent = "";
     }
@@ -2473,6 +2639,7 @@
         });
 
         // L'aperçu (validation requise ou non) se met à jour à chaque (dé)sélection d'un destinataire
+        ajouterToutCocher("#don-agents");
         $("#don-agents").addEventListener("change", () => majApercuEnvoi());
 
         $("#btn-envoyer-don").addEventListener("click", function (ev) {
@@ -2515,6 +2682,9 @@
         "page.ouverte": "Ouverture de la page",
         "cle.enregistree": "Clé publique enregistrée",
         "conversation.creee": "Conversation créée",
+        "conversation.membres_ajoutes": "Participants ajoutés",
+        "conversation.membre_retire": "Participant retiré",
+        "conversation.quittee": "Conversation quittée",
         "message.envoye": "Message envoyé",
         "document.depose": "Document déposé",
         "document.telecharge": "Document téléchargé",
@@ -3103,7 +3273,7 @@
                 chargerDonnees(false).catch(function () {});
             }
             majBadgeDonnees().catch(function () {});
-            majBadgeDocuments().catch(function () {});
+            majNotifications().catch(function () {});
         }, 15000);
     }
 
@@ -3115,6 +3285,7 @@
 
         brancherTrousseau();
         brancherConversations();
+        brancherParticipants();
         brancherDocuments();
         brancherDonnees();
         brancherAdmin();
@@ -3126,8 +3297,6 @@
                 dernierIdAffiche = null;
                 $("#msg-texte").value = "";
                 if (vueDocumentsPrete()) {
-                    documents = [];
-                    reinitialiserRechercheDocs();
                     $("#table-documents tbody").textContent = "";
                     $("#doc-agents").textContent = "";
                     const apercuDoc = $("#doc-apercu-envoi");
