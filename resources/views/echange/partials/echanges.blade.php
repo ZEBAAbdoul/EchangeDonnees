@@ -37,13 +37,14 @@
                                     <button type="button" id="don-sens-valider" class="btn btn-sm btn-outline-info">
                                         À valider <span id="don-nb-valider" class="badge bg-danger ms-1 d-none">0</span>
                                     </button>
-                                    <button type="button" id="don-sens-recus" class="btn btn-sm btn-outline-info active">
+                                    <button type="button" id="don-sens-recus"
+                                        class="btn btn-sm btn-outline-info active">
                                         Reçus <span id="don-nb-recus" class="badge bg-danger ms-1 d-none">0</span>
                                     </button>
                                     <button type="button" id="don-sens-envoyes" class="btn btn-sm btn-outline-info">
                                         Envoyés
                                     </button>
-                                    
+
                                 </div>
                             </div>
                             <div class="col-6 col-md-3">
@@ -85,7 +86,8 @@
                                 </select>
                             </div>
                             <div class="col-6 col-md-3">
-                                <select id="don-f-niveau" class="form-select form-select-sm" aria-label="Classification">
+                                <select id="don-f-niveau" class="form-select form-select-sm"
+                                    aria-label="Classification">
                                     <option value="">Toutes classifications</option>
                                     <option value="1">Public</option>
                                     <option value="2">Restreint</option>
@@ -94,10 +96,12 @@
                                 </select>
                             </div>
                             <div class="col-6 col-md-3">
-                                <input type="date" id="don-f-du" class="form-control form-control-sm" aria-label="Du">
+                                <input type="date" id="don-f-du" class="form-control form-control-sm"
+                                    aria-label="Du">
                             </div>
                             <div class="col-6 col-md-3">
-                                <input type="date" id="don-f-au" class="form-control form-control-sm" aria-label="Au">
+                                <input type="date" id="don-f-au" class="form-control form-control-sm"
+                                    aria-label="Au">
                             </div>
                             <div class="col-12 small text-muted" id="don-q-compteur" aria-live="polite"></div>
                         </div>
@@ -147,6 +151,19 @@
                                 </button>
                             </div>
 
+                            <div id="don-detail-mandat-zone" class="mb-3 d-none">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <button type="button" id="btn-mandat-afficher" class="btn btn-sm btn-info">
+            <i class="fas fa-eye me-1"></i> Afficher le mandat
+        </button>
+        <button type="button" id="btn-mandat-telecharger" class="btn btn-sm btn-outline-info">
+            <i class="fas fa-download me-1"></i> Télécharger
+        </button>
+        <span id="don-detail-mandat-nom" class="small text-muted"></span>
+    </div>
+    <div id="don-detail-mandat-etat" class="small text-warning mt-1"></div>
+</div>
+
                             <div id="don-detail-badges" class="d-flex flex-wrap gap-2 mb-2"></div>
                             <h5 id="don-detail-objet" class="sed-fiche-titre"></h5>
                             <div id="don-detail-meta" class="small text-muted mb-3"></div>
@@ -154,7 +171,8 @@
                             <dl id="don-detail-champs" class="sed-champs"></dl>
 
                             {{-- Validation interétatique : décisions signées, approbation / refus, relance, annulation --}}
-                            <div id="don-detail-validation" class="sed-validation border rounded p-2 mb-3 d-none"></div>
+                            <div id="don-detail-validation" class="sed-validation border rounded p-2 mb-3 d-none">
+                            </div>
 
                             <div id="don-detail-actions" class="d-flex flex-wrap gap-2 mb-3"></div>
 
@@ -181,7 +199,8 @@
 
                         {{-- Photo facultative (types personne et véhicule) --}}
                         <div id="don-zone-photo" class="mb-3 d-none">
-                            <label for="don-photo" id="don-photo-libelle" class="form-label fw-bold mb-1">Photo (facultatif)</label>
+                            <label for="don-photo" id="don-photo-libelle" class="form-label fw-bold mb-1">Photo
+                                (facultatif)</label>
                             <input type="file" id="don-photo" class="form-control form-control-sm"
                                 accept="image/jpeg,image/png,image/webp">
                             <div class="small text-muted mt-1">
@@ -191,10 +210,26 @@
                             <div id="don-photo-apercu" class="mt-2 d-none">
                                 <img id="don-photo-img" alt="Aperçu de la photo" class="sed-photo-apercu">
                                 <div>
-                                    <button type="button" id="btn-retirer-photo" class="btn btn-sm btn-outline-secondary mt-1">
+                                    <button type="button" id="btn-retirer-photo"
+                                        class="btn btn-sm btn-outline-secondary mt-1">
                                         <i class="fas fa-xmark me-1"></i> Retirer la photo
                                     </button>
                                 </div>
+                            </div>
+                        </div>
+
+                        {{-- Scan du mandat (type personne uniquement) --}}
+                        <div id="don-zone-mandat" class="mb-3 d-none">
+                            <label for="don-mandat" class="form-label fw-bold mb-1">Scan du mandat de justice
+                                (facultatif)</label>
+                            <input type="file" id="don-mandat" class="form-control form-control-sm"
+                                accept="application/pdf,image/jpeg,image/png">
+                            <div class="small text-muted mt-1">PDF, JPEG ou PNG, 8 Mo maximum. Le fichier est chiffré
+                                avant l'envoi.</div>
+                            <div id="don-mandat-nom" class="small mt-1 d-none">
+                                <i class="fas fa-file-pdf me-1"></i><span></span>
+                                <button type="button" id="btn-retirer-mandat"
+                                    class="btn btn-sm btn-link p-0 ms-2">Retirer</button>
                             </div>
                         </div>
 

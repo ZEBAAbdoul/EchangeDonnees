@@ -39,6 +39,13 @@ class EchangeDonnees extends Model
         'vehicule',
     ];
 
+        /**
+     * Types pouvant recevoir un scan de mandat chiffré.
+     */
+    public const TYPES_AVEC_MANDAT = [
+        'personne',
+    ];
+
     /**
      * États possibles du processus de validation.
      */
@@ -73,6 +80,11 @@ class EchangeDonnees extends Model
         'photo_header',
         'photo_hash',
         'photo_taille',
+        'mandat_chemin',
+        'mandat_header',
+        'mandat_hash',
+        'mandat_taille',
+
 
         // Validation interétatique
         'etat_emetteur_id',
@@ -87,9 +99,8 @@ class EchangeDonnees extends Model
      * Le chemin physique de la photo ne doit jamais
      * être exposé dans les réponses JSON.
      */
-    protected $hidden = [
-        'photo_chemin',
-    ];
+    protected $hidden = ['photo_chemin', 'mandat_chemin'];
+
 
     /**
      * Conversions automatiques.
@@ -102,6 +113,7 @@ class EchangeDonnees extends Model
             'expire_le'    => 'datetime',
             'valide_le'    => 'datetime',
             'libere_le'    => 'datetime',
+            'mandat_taille' => 'integer',
         ];
     }
 

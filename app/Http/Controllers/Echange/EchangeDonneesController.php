@@ -29,9 +29,13 @@ class EchangeDonneesController extends Controller
     /** Disque privé (storage/app) : jamais accessible directement depuis le web. */
     private const DISQUE = 'local';
     private const DOSSIER_PHOTOS = 'echange/photos';
+    private const DOSSIER_MANDATS = 'echange/mandats';
 
     /** Taille maximale de la photo chiffrée, en Ko (le navigateur la réduit à environ 1 Mo avant chiffrement). */
     private const MAX_PHOTO_KO = 5120;
+
+    /** Taille maximale du scan de mandat chiffré, en Ko (8 Mo avant chiffrement, plus la marge du chiffrement par blocs). */
+    private const MAX_MANDAT_KO = 8200;
 
     /** Transitions de statut autorisées pour un destinataire. */
     private const TRANSITIONS = [
@@ -77,6 +81,10 @@ class EchangeDonneesController extends Controller
                     'photo_header'     => $e->photo_header,
                     'photo_hash'       => $e->photo_hash,
                     'photo_taille'     => $e->photo_taille,
+                    'a_mandat'         => $e->mandat_chemin !== null,
+                    'mandat_header'    => $e->mandat_header,
+                    'mandat_hash'      => $e->mandat_hash,
+                    'mandat_taille'    => $e->mandat_taille,
                     'created_at'       => $e->created_at,
                     'nb_destinataires' => $autres->count(),
                     // L'expéditeur et les valideurs suivent l'avancement ; un destinataire ne voit pas les autres
@@ -109,7 +117,7 @@ class EchangeDonneesController extends Controller
         $agent = $this->agentCourant($request);
         $agent->loadMissing('organisme');
 
-        // Avec une photo, la requête est un envoi de fichier (multipart) : les listes peuvent arriver en JSON texte
+        // Avec une photo ou un mandat, la requête est un envoi de fichier (multipart) : les listes peuvent arriver en JSON texte
         foreach (['destinataires', 'valideurs'] as $champ) {
             if (is_string($request->input($champ))) {
                 $decode = json_decode($request->input($champ), true);
@@ -134,6 +142,9 @@ class EchangeDonneesController extends Controller
             'photo'                    => ['nullable', 'file', 'max:' . self::MAX_PHOTO_KO],
             'photo_header'             => ['required_with:photo', 'nullable', 'string', 'max:64'],
             'photo_hash'               => ['required_with:photo', 'nullable', 'string', 'max:64'],
+            'mandat'                   => ['nullable', 'file', 'max:' . self::MAX_MANDAT_KO],
+            'mandat_header'            => ['required_with:mandat', 'nullable', 'string', 'max:64'],
+            'mandat_hash'              => ['required_with:mandat', 'nullable', 'string', 'max:64'],
         ]);
 
         $fichierPhoto = $request->file('photo');
@@ -154,6 +165,26 @@ class EchangeDonneesController extends Controller
             $attendu = base64_decode($data['photo_hash'], true);
             $reel = sodium_crypto_generichash((string) file_get_contents($fichierPhoto->getRealPath()), '', 32);
             abort_unless($attendu !== false && hash_equals($attendu, $reel), 422, "L'empreinte de la photo ne correspond pas au fichier reçu.");
+        }
+
+        // Scan du mandat de justice (même principe que la photo)
+        $fichierMandat = $request->file('mandat');
+        abort_if(
+            $fichierMandat && ! in_array($data['type'], EchangeDonnees::TYPES_AVEC_MANDAT, true),
+            422,
+            "Ce type d'échange n'accepte pas de mandat."
+        );
+
+        abort_if(
+            ! $fichierMandat && $request->filled('mandat_hash'),
+            422,
+            "Le mandat n'est pas arrivé sur le serveur : vérifiez upload_max_filesize et post_max_size dans php.ini."
+        );
+
+        if ($fichierMandat && function_exists('sodium_crypto_generichash')) {
+            $attendu = base64_decode($data['mandat_hash'], true);
+            $reel = sodium_crypto_generichash((string) file_get_contents($fichierMandat->getRealPath()), '', 32);
+            abort_unless($attendu !== false && hash_equals($attendu, $reel), 422, "L'empreinte du mandat ne correspond pas au fichier reçu.");
         }
 
         $liste = collect($data['destinataires']);
@@ -196,8 +227,18 @@ class EchangeDonneesController extends Controller
             : null;
         abort_if($fichierPhoto && ! $cheminPhoto, 500, "Enregistrement de la photo impossible sur le serveur.");
 
+        $cheminMandat = $fichierMandat
+            ? $fichierMandat->storeAs(self::DOSSIER_MANDATS, $id . '.bin', self::DISQUE)
+            : null;
+        if ($fichierMandat && ! $cheminMandat) {
+            if ($cheminPhoto) {
+                Storage::disk(self::DISQUE)->delete($cheminPhoto);
+            }
+            abort(500, "Enregistrement du mandat impossible sur le serveur.");
+        }
+
         try {
-            $echange = DB::transaction(function () use ($agent, $data, $liste, $id, $cheminPhoto, $fichierPhoto, $plan) {
+            $echange = DB::transaction(function () use ($agent, $data, $liste, $id, $cheminPhoto, $fichierPhoto, $cheminMandat, $fichierMandat, $plan) {
                 $direct = $plan['liberer_direct'];
 
                 $e = new EchangeDonnees();
@@ -223,6 +264,10 @@ class EchangeDonneesController extends Controller
                     'photo_header'     => $cheminPhoto ? $data['photo_header'] : null,
                     'photo_hash'       => $cheminPhoto ? $data['photo_hash'] : null,
                     'photo_taille'     => $cheminPhoto ? $fichierPhoto->getSize() : null,
+                    'mandat_chemin'    => $cheminMandat,
+                    'mandat_header'    => $cheminMandat ? $data['mandat_header'] : null,
+                    'mandat_hash'      => $cheminMandat ? $data['mandat_hash'] : null,
+                    'mandat_taille'    => $cheminMandat ? $fichierMandat->getSize() : null,
                 ]);
                 $e->save();
 
@@ -251,8 +296,12 @@ class EchangeDonneesController extends Controller
                 return $e;
             });
         } catch (\Throwable $erreur) {
+            // pas de fichier orphelin
             if ($cheminPhoto) {
-                Storage::disk(self::DISQUE)->delete($cheminPhoto);   // pas de fichier orphelin
+                Storage::disk(self::DISQUE)->delete($cheminPhoto);
+            }
+            if ($cheminMandat) {
+                Storage::disk(self::DISQUE)->delete($cheminMandat);
             }
             throw $erreur;
         }
@@ -261,7 +310,8 @@ class EchangeDonneesController extends Controller
             'id'         => $echange->id,
             'created_at' => $echange->created_at,
             'validation' => $echange->validation,
-            'a_photo'    => $echange->photo_chemin !== null,   // permet au navigateur de vérifier que la photo est bien arrivée
+            'a_photo'    => $echange->photo_chemin !== null,    // permet au navigateur de vérifier que la photo est bien arrivée
+            'a_mandat'   => $echange->mandat_chemin !== null,   // idem pour le mandat
         ], 201);
     }
 
@@ -284,6 +334,30 @@ class EchangeDonneesController extends Controller
         JournalAudit::noter($agent, 'donnees.photo', $echange);
 
         return Storage::disk(self::DISQUE)->download($echange->photo_chemin, 'photo.bin', [
+            'Content-Type'  => 'application/octet-stream',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    /** Envoie le scan chiffré du mandat, uniquement aux participants de l'échange disposant d'une clé. */
+    public function mandat(Request $request, EchangeDonnees $echange): StreamedResponse
+    {
+        $agent = $this->agentCourant($request);
+
+        abort_unless(
+            $echange->destinataires()->where('agent_id', $agent->id)->where('statut', '!=', 'attente')->exists(),
+            403,
+            "Vous n'êtes pas destinataire de cet échange."
+        );
+        abort_unless(
+            $echange->mandat_chemin && Storage::disk(self::DISQUE)->exists($echange->mandat_chemin),
+            404,
+            'Mandat introuvable sur le serveur.'
+        );
+
+        JournalAudit::noter($agent, 'donnees.mandat', $echange);
+
+        return Storage::disk(self::DISQUE)->download($echange->mandat_chemin, 'mandat.bin', [
             'Content-Type'  => 'application/octet-stream',
             'Cache-Control' => 'no-store',
         ]);

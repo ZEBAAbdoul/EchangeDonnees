@@ -57,6 +57,7 @@ Route::middleware('auth')->group(function () {
         Route::get('donnees', [EchangeDonneesController::class, 'index'])->name('donnees.index');
         Route::post('donnees', [EchangeDonneesController::class, 'store'])->name('donnees.store');
         Route::get('donnees/{echange}/photo', [EchangeDonneesController::class, 'photo'])->name('donnees.photo');
+        Route::get('/donnees/{echange}/mandat', [EchangeDonneesController::class, 'mandat']);
         Route::post('donnees/{echange}/statut', [EchangeDonneesController::class, 'statut'])->name('donnees.statut');
 
         // Validation des envois vers un autre État (décision signée, transmission des clés, annulation)

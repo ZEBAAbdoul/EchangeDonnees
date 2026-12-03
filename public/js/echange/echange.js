@@ -405,9 +405,9 @@
         fichierDocument: (id) =>
             requeteBinaire("/documents/" + id + "/fichier"),
         donnees: () => requete("GET", "/donnees"),
-        envoyerDonnees: (charge) => requete("POST", "/donnees", charge),
         envoyerDonneesForm: (formData) => requeteForm("/donnees", formData),
         photoDonnees: (id) => requeteBinaire("/donnees/" + id + "/photo"),
+        mandatDonnees: (id) => requeteBinaire("/donnees/" + id + "/mandat"),
         statutDonnees: (id, statut) =>
             requete("POST", "/donnees/" + id + "/statut", { statut: statut }),
 
@@ -1005,9 +1005,55 @@
     const MAX_PHOTO_OCTETS = 4 * 1024 * 1024; // photo après réduction (limite serveur : 5 Mo chiffrés)
     const COTE_MAX_PHOTO = 1600; // plus grand côté, en pixels
     const FORMATS_PHOTO = ["image/jpeg", "image/png", "image/webp"];
+    const MAX_MANDAT_OCTETS = 8 * 1024 * 1024;
+    const FORMATS_MANDAT = ["application/pdf", "image/jpeg", "image/png"];
+    const estPdf = (o) =>
+        o.length > 4 &&
+        o[0] === 0x25 &&
+        o[1] === 0x50 &&
+        o[2] === 0x44 &&
+        o[3] === 0x46; // %PDF
+    const estPng = (o) =>
+        o.length > 8 &&
+        o[0] === 0x89 &&
+        o[1] === 0x50 &&
+        o[2] === 0x4e &&
+        o[3] === 0x47;
 
     const estJpeg = (o) =>
         o.length > 3 && o[0] === 0xff && o[1] === 0xd8 && o[2] === 0xff;
+
+    function typeMandat(o) {
+        if (estPdf(o)) return "application/pdf";
+        if (estJpeg(o)) return "image/jpeg";
+        if (estPng(o)) return "image/png";
+        return null;
+    }
+
+    /** Contrôle le mandat : le type est déduit du contenu réel, pas de l'extension. */
+    async function preparerMandat(fichier) {
+        if (FORMATS_MANDAT.indexOf(fichier.type) === -1)
+            throw new Error(
+                "Format de mandat non pris en charge (PDF, JPEG ou PNG).",
+            );
+        if (fichier.size > MAX_MANDAT_OCTETS)
+            throw new Error(
+                "Mandat trop volumineux (" +
+                    Math.round(MAX_MANDAT_OCTETS / 1048576) +
+                    " Mo maximum).",
+            );
+        const octets = await lireOctets(fichier);
+        const type = typeMandat(octets);
+        if (!type)
+            throw new Error(
+                "Le fichier n'est pas un PDF, un JPEG ou un PNG valide.",
+            );
+        return {
+            octets: octets,
+            type: type,
+            nom: String(fichier.name || "mandat").slice(0, 120),
+        };
+    }
 
     /**
      * Redessine l'image dans un canvas et la ré-encode en JPEG : taille réduite, et surtout
@@ -1166,6 +1212,7 @@
             libelle: "Personne recherchée",
             icone: "fa-user-secret",
             photo: { libelle: "Photo de la personne" },
+            mandat: { libelle: "Scan du mandat de justice" },
             champs: [
                 { cle: "objet", libelle: "Objet", type: "text", requis: true },
                 { cle: "nom", libelle: "Nom", type: "text", requis: true },
@@ -1193,6 +1240,29 @@
                     libelle: "Motif de la recherche",
                     type: "textarea",
                     requis: true,
+                },
+                {
+                    cle: "mandat_type",
+                    libelle: "Mandat de justice",
+                    type: "select",
+                    options: [
+                        "Mandat d'arrêt",
+                        "Mandat d'amener",
+                        "Mandat de recherche",
+                        "Mandat de dépôt",
+                        "Autre",
+                    ],
+                },
+                { cle: "mandat_numero", libelle: "N° du mandat", type: "text" },
+                {
+                    cle: "mandat_autorite",
+                    libelle: "Juridiction / autorité émettrice",
+                    type: "text",
+                },
+                {
+                    cle: "mandat_date",
+                    libelle: "Date d'émission du mandat",
+                    type: "date",
                 },
                 {
                     cle: "derniere_localisation",
@@ -1225,6 +1295,11 @@
                 },
                 { cle: "marque", libelle: "Marque", type: "text" },
                 { cle: "modele", libelle: "Modèle", type: "text" },
+                {
+                    cle: "numero_serie",
+                    libelle: "Numéro de série (châssis)",
+                    type: "text",
+                },
                 { cle: "couleur", libelle: "Couleur", type: "text" },
                 {
                     cle: "motif",
@@ -1495,15 +1570,19 @@
         contenu,
         photoHeader,
         photoHash,
+        mandatHeader,
+        mandatHash,
     ) =>
         enOctets(
             ["don", type, niveau, priorite, nonce, contenu]
                 .concat(photoHash ? [photoHeader, photoHash] : [])
+                .concat(mandatHash ? ["mandat", mandatHeader, mandatHash] : [])
                 .join("|"),
         );
 
     /**
-     * @param {File} [fichierPhoto]  photo facultative (types personne et véhicule)
+     * @param {File} [fichierPhoto]   photo facultative (types personne et véhicule)
+     * @param {File} [fichierMandat]  scan du mandat facultatif (type personne)
      */
     async function envoyerDonnees(
         type,
@@ -1512,6 +1591,7 @@
         valeurs,
         idsDestinataires,
         fichierPhoto,
+        fichierMandat,
     ) {
         await ready;
         const k = Trousseau.cles();
@@ -1522,13 +1602,21 @@
         if (fichierPhoto && !SCHEMAS[type].photo)
             throw new Error("Ce type d'échange n'accepte pas de photo.");
 
+        if (fichierMandat && !SCHEMAS[type].mandat)
+            throw new Error("Ce type d'échange n'accepte pas de mandat.");
+
         const photo = fichierPhoto ? await preparerPhoto(fichierPhoto) : null;
+        const mandat = fichierMandat
+            ? await preparerMandat(fichierMandat)
+            : null;
 
         // Qui reçoit tout de suite, qui attend la validation des administrateurs, qui doit valider
         const plan = await analyserEnvoi(idsDestinataires, true);
         if (plan.erreur) throw new Error(plan.erreur);
         const annuaire = await Confiance.charger(false);
         const alertes = Confiance.changements();
+        if (idsDestinataires.some((id) => !annuaire.get(id)))
+            throw new Error("Un destinataire est absent de l'annuaire.");
 
         const clair = enOctets(
             JSON.stringify({
@@ -1541,6 +1629,13 @@
                           taille: photo.octets.length,
                           largeur: photo.largeur,
                           hauteur: photo.hauteur,
+                      }
+                    : undefined,
+                mandat: mandat
+                    ? {
+                          nom: mandat.nom,
+                          type: mandat.type,
+                          taille: mandat.octets.length,
                       }
                     : undefined,
                 // Administrateurs dont l'approbation est exigée : relue par les destinataires pour vérifier la validation
@@ -1601,6 +1696,23 @@
             };
         }
 
+        let mandatChiffre = null;
+        if (mandat) {
+            const cleMandat = sodium.crypto_kdf_derive_from_key(
+                32,
+                4,
+                "SEDMANDT",
+                cle,
+            );
+            const flux = chiffrerFlux(mandat.octets, cleMandat);
+            sodium.memzero(cleMandat);
+            mandatChiffre = {
+                chiffre: flux.chiffre,
+                header: b64(flux.header),
+                hash: b64(sodium.crypto_generichash(32, flux.chiffre)),
+            };
+        }
+
         const sceller = (liste) =>
             liste.map((d) => ({
                 agent_id: d.agent_id,
@@ -1626,25 +1738,14 @@
                     contenuB64,
                     photoChiffree && photoChiffree.header,
                     photoChiffree && photoChiffree.hash,
+                    mandatChiffre && mandatChiffre.header,
+                    mandatChiffre && mandatChiffre.hash,
                 ),
                 k.signSk,
             ),
         );
 
-        if (!photoChiffree) {
-            return api.envoyerDonnees({
-                type: type,
-                niveau: niveau,
-                priorite: priorite,
-                contenu_chiffre: contenuB64,
-                nonce: nonceB64,
-                signature: signature,
-                destinataires: enveloppes,
-                valideurs: enveloppesValideurs,
-            });
-        }
-
-        // Avec photo : envoi de fichier (multipart)
+        // Envoi multipart : champs, puis fichiers chiffrés s'il y en a
         const form = new FormData();
         form.append("type", type);
         form.append("niveau", String(niveau));
@@ -1660,19 +1761,22 @@
             form.append("valideurs[" + i + "][agent_id]", e.agent_id);
             form.append("valideurs[" + i + "][cle]", e.cle);
         });
-        form.append(
-            "photo",
-            new Blob([photoChiffree.chiffre], {
-                type: "application/octet-stream",
-            }),
-            "photo.bin",
-        );
-        form.append("photo_header", photoChiffree.header);
-        form.append("photo_hash", photoChiffree.hash);
+        const joindre = function (nom, f) {
+            if (!f) return;
+            form.append(
+                nom,
+                new Blob([f.chiffre], { type: "application/octet-stream" }),
+                nom + ".bin",
+            );
+            form.append(nom + "_header", f.header);
+            form.append(nom + "_hash", f.hash);
+        };
+        joindre("photo", photoChiffree);
+        joindre("mandat", mandatChiffre);
 
         const reponse = await api.envoyerDonneesForm(form);
 
-        if (!reponse || reponse.a_photo !== true) {
+        if (photoChiffree && (!reponse || reponse.a_photo !== true)) {
             const ancien = !reponse || reponse.a_photo === undefined;
             const err = new Error(
                 ancien
@@ -1686,6 +1790,15 @@
             err.code = "photo_non_enregistree";
             throw err;
         }
+
+        if (mandatChiffre && (!reponse || reponse.a_mandat !== true)) {
+            const err = new Error(
+                "L'échange a été envoyé, mais le serveur n'a PAS enregistré le mandat : vérifiez le contrôleur, le modèle (mandat_* dans $fillable), " +
+                    "la migration et les limites php.ini (upload_max_filesize, post_max_size), puis renvoyez l'échange.",
+            );
+            err.code = "mandat_non_enregistre";
+            throw err;
+        }
         return reponse;
     }
 
@@ -1695,8 +1808,10 @@
      *                    objet, champs, signatureValide, erreur }
      * IMPORTANT : objet et champs sont du texte brut : les afficher avec textContent, jamais innerHTML.
      */
+
     async function listerDonnees() {
         await ready;
+
         const k = Trousseau.cles();
         const annuaire = await Confiance.charger(false);
         const liste = await api.donnees();
@@ -1717,13 +1832,22 @@
                 champs: null,
                 signatureValide: null,
                 erreur: null,
+
+                // Gestion de la photo
                 a_photo: !!d.a_photo,
                 photo: null,
                 photo_manquante: false,
+
+                // Gestion du mandat
+                a_mandat: !!d.a_mandat,
+                mandat: null,
+                mandat_manquant: false,
+
                 brut: d,
                 validation: d.validation || "non_requise",
                 expire_le: d.expire_le || null,
                 ma_validation: d.ma_validation || null,
+
                 validations: (d.validations || []).map((v) => ({
                     agent: v.agent,
                     decision: v.decision,
@@ -1731,12 +1855,18 @@
                     signatureOk: null,
                     motif: null,
                 })),
+
                 valideursExiges: [],
                 valideursIndisponibles: [],
                 verification: null,
             };
+
+            let cle = null;
+
             try {
                 const exp = annuaire.get(d.expediteur.id);
+
+                // Vérification de la signature de l'expéditeur
                 if (exp && exp.cle_signature) {
                     sortie.signatureValide = signatureValide(
                         d.signature,
@@ -1748,16 +1878,25 @@
                             d.contenu_chiffre,
                             d.photo_header,
                             d.photo_hash,
+                            d.mandat_header,
+                            d.mandat_hash,
                         ),
                         exp.cle_signature,
                     );
                 }
-                if (!d.ma_cle) throw new Error("enveloppe absente");
-                const cle = sodium.crypto_box_seal_open(
+
+                if (!d.ma_cle) {
+                    throw new Error("enveloppe absente");
+                }
+
+                // Récupération de la clé de chiffrement
+                cle = sodium.crypto_box_seal_open(
                     deB64(d.ma_cle),
                     k.boxPk,
                     k.boxSk,
                 );
+
+                // Déchiffrement du contenu principal
                 const clair = JSON.parse(
                     enTexte(
                         sodium.crypto_secretbox_open_easy(
@@ -1768,19 +1907,29 @@
                     ),
                 );
 
-                // Le type annoncé par le serveur doit être celui que l'expéditeur a chiffré
-                if (clair.type !== d.type || !clair.champs)
+                // Vérification de la cohérence du contenu
+                if (clair.type !== d.type || !clair.champs) {
                     throw new Error("contenu incohérent");
+                }
+
                 sortie.champs = clair.champs;
+
+                // Gestion de la photo
                 sortie.photo = clair.photo || null;
                 sortie.photo_manquante = !!clair.photo && !d.a_photo;
+
+                // Gestion du mandat
+                sortie.mandat = clair.mandat || null;
+                sortie.mandat_manquant = !!clair.mandat && !d.a_mandat;
+
                 sortie.objet = String(clair.champs.objet || "");
                 sortie.date = clair.date || d.created_at;
 
-                // Décisions des administrateurs : signature vérifiée, motif de refus déchiffré avec la clé de l'échange
+                // Décisions des administrateurs
                 (d.validations || []).forEach(function (v, i) {
                     const cible = sortie.validations[i];
                     const va = annuaire.get(v.agent.id);
+
                     if (v.decision !== "en_attente") {
                         cible.signatureOk =
                             !!(va && va.cle_signature && v.signature) &&
@@ -1796,6 +1945,8 @@
                                 va.cle_signature,
                             );
                     }
+
+                    // Déchiffrement du motif de refus
                     if (
                         v.decision === "refuse" &&
                         v.motif_chiffre &&
@@ -1814,12 +1965,17 @@
                         }
                     }
                 });
+
+                // Gestion des valideurs exigés
                 sortie.valideursExiges = Array.isArray(clair.valideurs)
                     ? clair.valideurs
                     : [];
+
                 sortie.valideursIndisponibles = sortie.valideursExiges.filter(
                     (id) => !annuaire.get(id),
                 );
+
+                // Vérification des validations
                 if (d.validation === "validee" || d.validation === "liberee") {
                     sortie.verification = verifierValidations(
                         sortie.valideursExiges,
@@ -1827,13 +1983,67 @@
                         annuaire,
                     );
                 }
-                sodium.memzero(cle);
             } catch (e) {
                 sortie.erreur =
                     "Échange illisible (clé différente ou contenu altéré).";
+            } finally {
+                // Effacement sécurisé de la clé de chiffrement
+                if (cle) {
+                    sodium.memzero(cle);
+                }
             }
+
             return sortie;
         });
+    }
+
+    /** Télécharge, vérifie et déchiffre le mandat. Renvoie { octets, type, nom }. */
+    async function ouvrirMandatDonnee(d) {
+        await ready;
+        const k = Trousseau.cles();
+
+        if (!d.a_mandat)
+            throw new Error("Cet échange ne contient pas de mandat.");
+        if (d.erreur) throw new Error(d.erreur);
+        if (d.signatureValide !== true)
+            throw new Error("Signature non vérifiée : mandat non affiché.");
+
+        const chiffre = await api.mandatDonnees(d.id);
+        if (b64(sodium.crypto_generichash(32, chiffre)) !== d.brut.mandat_hash)
+            throw new Error(
+                "Le mandat a été altéré sur le serveur (empreinte différente).",
+            );
+
+        const cle = sodium.crypto_box_seal_open(
+            deB64(d.brut.ma_cle),
+            k.boxPk,
+            k.boxSk,
+        );
+        const cleMandat = sodium.crypto_kdf_derive_from_key(
+            32,
+            4,
+            "SEDMANDT",
+            cle,
+        );
+        let octets;
+        try {
+            octets = dechiffrerFlux(
+                chiffre,
+                deB64(d.brut.mandat_header),
+                cleMandat,
+            );
+        } finally {
+            sodium.memzero(cle);
+            sodium.memzero(cleMandat);
+        }
+
+        const type = typeMandat(octets);
+        if (!type) throw new Error("Format de mandat invalide.");
+        return {
+            octets: octets,
+            type: type,
+            nom: (d.mandat && d.mandat.nom) || "mandat",
+        };
     }
 
     /** Télécharge, vérifie et déchiffre la photo d'un échange. Renvoie { octets, type }. */
@@ -1844,8 +2054,8 @@
         if (!d.a_photo)
             throw new Error("Cet échange ne contient pas de photo.");
         if (d.erreur) throw new Error(d.erreur);
-        if (d.signatureValide === false)
-            throw new Error("Signature invalide : photo non affichée.");
+        if (d.signatureValide !== true)
+            throw new Error("Signature non vérifiée : photo non affichée.");
 
         const chiffre = await api.photoDonnees(d.id);
         if (b64(sodium.crypto_generichash(32, chiffre)) !== d.brut.photo_hash) {
@@ -2105,6 +2315,10 @@
             preparerPhoto: preparerPhoto,
             photoMaxOctets: MAX_PHOTO_OCTETS,
             statut: changerStatutDonnees,
+
+            ouvrirMandat: ouvrirMandatDonnee,
+            preparerMandat: preparerMandat,
+            mandatMaxOctets: MAX_MANDAT_OCTETS,
         },
         documents: {
             deposer: deposer,

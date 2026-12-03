@@ -1028,6 +1028,16 @@
         docs.forEach(function (d) {
             // Approbations de l'État émetteur incomplètes ou invalides : le téléchargement est bloqué
             const incomplet = !!(d.verification && !d.verification.complet);
+            ["#btn-mandat-afficher", "#btn-mandat-telecharger"].forEach(
+                function (s) {
+                    const b = $(s);
+                    if (b)
+                        b.disabled =
+                            !d.a_mandat ||
+                            d.signatureValide !== true ||
+                            incomplet;
+                },
+            );
             const tr = el("tr", aValider(d) ? "sed-non-lu" : "");
 
             const tdNom = el("td");
@@ -1328,6 +1338,7 @@
     let photoChoisie = null; // fichier photo choisi dans le formulaire
     let apercuUrl = null; // adresse temporaire de l'aperçu
     let photoAffichee = null; // { id, url, octets } : photo déchiffrée du détail
+    let mandatChoisi = null; // fichier mandat choisi dans le formulaire
 
     function vueDonneesPrete() {
         return !!(
@@ -1645,6 +1656,11 @@
                 cam.title = "Photo jointe";
                 tdObjet.appendChild(cam);
             }
+            if (d.a_mandat) {
+                const m = el("i", "fas fa-file-shield ms-2 text-info");
+                m.title = "Mandat joint";
+                tdObjet.appendChild(m);
+            }
             const champsTrouves = trouvailles.get(d.id) || [];
             if (toutesVues && champsTrouves.length) {
                 tdObjet.appendChild(
@@ -1825,7 +1841,80 @@
         $("#don-photo-apercu").classList.remove("d-none");
     }
 
+    function mandatPret() {
+        return !!(
+            $("#don-zone-mandat") &&
+            $("#don-mandat") &&
+            $("#don-detail-mandat-zone")
+        );
+    }
+
+    /* ---- Mandat du formulaire ---- */
+    function retirerMandatDon() {
+        mandatChoisi = null;
+        if (!mandatPret()) return;
+        $("#don-mandat").value = "";
+        $("#don-mandat-nom").classList.add("d-none");
+    }
+
+    async function choisirMandatDon() {
+        const fichier = $("#don-mandat").files[0];
+        retirerMandatDon();
+        if (!fichier) return;
+        try {
+            await E.donnees.preparerMandat(fichier); // format réel, taille
+        } catch (e) {
+            $("#don-mandat").value = "";
+            toast(e.message, "error");
+            return;
+        }
+        mandatChoisi = fichier;
+        const bloc = $("#don-mandat-nom");
+        $("span", bloc).textContent =
+            fichier.name + " (" + formatTaille(fichier.size) + ")";
+        bloc.classList.remove("d-none");
+    }
+
+    /* ---- Mandat du détail ---- */
+    function majMandatDetail(d) {
+        if (!mandatPret()) return;
+        const zone = $("#don-detail-mandat-zone");
+        const visible = !d.erreur && (d.a_mandat || d.mandat_manquant);
+        zone.classList.toggle("d-none", !visible);
+        if (!visible) return;
+
+        $("#don-detail-mandat-nom").textContent =
+            d.mandat && d.mandat.nom
+                ? d.mandat.nom + " (" + formatTaille(d.mandat.taille) + ")"
+                : "";
+        $("#don-detail-mandat-etat").textContent = d.mandat_manquant
+            ? "Le mandat joint par l'expéditeur n'est plus disponible sur le serveur."
+            : d.signatureValide !== true
+              ? "Signature non vérifiée : le mandat ne peut pas être ouvert."
+              : "";
+        ["#btn-mandat-afficher", "#btn-mandat-telecharger"].forEach(
+            function (s) {
+                const b = $(s);
+                if (b) b.disabled = !d.a_mandat || d.signatureValide !== true;
+            },
+        );
+    }
+
+    const EXT_MANDAT = {
+        "application/pdf": ".pdf",
+        "image/jpeg": ".jpg",
+        "image/png": ".png",
+    };
+
+    async function mandatCourant() {
+        const d = donnees.find((x) => x.id === donneeCourante);
+        if (!d) throw new Error("Aucun échange sélectionné.");
+        return E.donnees.ouvrirMandat(d); // vérifie signature + empreinte, puis déchiffre
+    }
+
     function viderDetailDonnee() {
+        const zm = $("#don-detail-mandat-zone");
+        if (zm) zm.classList.add("d-none");
         libererPhoto();
         $("#don-detail-vide").classList.remove("d-none");
         $("#don-detail-contenu").classList.add("d-none");
@@ -2274,6 +2363,7 @@
         }
 
         afficherPhotoDonnee(d);
+        majMandatDetail(d);
 
         // Validation interétatique (décisions, approbation, relance, annulation)
         rendreValidation(d);
@@ -2453,9 +2543,18 @@
                     schema.photo.libelle + " (facultatif)";
             retirerPhotoDon();
         }
+
+        if (mandatPret()) {
+            $("#don-zone-mandat").classList.toggle(
+                "d-none",
+                !schemaDe(type).mandat,
+            );
+            retirerMandatDon();
+        }
     }
 
     function viderFormulaireDon() {
+        retirerMandatDon();
         retirerPhotoDon();
         $$("#don-champs [data-cle]").forEach((c) => {
             c.value = "";
@@ -2625,6 +2724,55 @@
             console.warn(msg);
             if (window.sedErreur) window.sedErreur(msg);
         }
+
+        if (mandatPret()) {
+            $("#don-mandat").addEventListener("change", choisirMandatDon);
+            $("#btn-retirer-mandat").addEventListener(
+                "click",
+                retirerMandatDon,
+            );
+
+            // Afficher : onglet ouvert AVANT l'attente, sinon le navigateur bloque la fenêtre
+            const bAff = $("#btn-mandat-afficher");
+            if (bAff)
+                bAff.addEventListener("click", function (ev) {
+                    const w = window.open("", "_blank");
+                    if (w) w.opener = null;
+                    agir(ev.currentTarget, async function () {
+                        try {
+                            const r = await mandatCourant();
+                            const url = URL.createObjectURL(
+                                new Blob([r.octets], { type: r.type }),
+                            );
+                            if (w) w.location.href = url;
+                            else window.open(url, "_blank", "noopener");
+                            setTimeout(() => URL.revokeObjectURL(url), 120000);
+                        } catch (e) {
+                            if (w) w.close();
+                            throw e;
+                        }
+                    });
+                });
+
+            $("#btn-mandat-telecharger").addEventListener(
+                "click",
+                function (ev) {
+                    agir(ev.currentTarget, async function () {
+                        const r = await mandatCourant();
+                        let nom = nomFichierSur(r.nom);
+                        const ext = EXT_MANDAT[r.type] || "";
+                        if (ext && nom.toLowerCase().indexOf(ext) === -1)
+                            nom += ext;
+                        sauverBlob(nom, new Blob([r.octets], { type: r.type }));
+                        toast(
+                            "Mandat vérifié, déchiffré et téléchargé.",
+                            "success",
+                        );
+                    });
+                },
+            );
+        }
+
         $("#btn-nouveau-don").addEventListener("click", ouvrirFormulaireDon);
         $("#btn-annuler-don").addEventListener("click", fermerFormulaireDon);
 
@@ -2660,6 +2808,7 @@
                     valeurs,
                     ids,
                     schemaDe(type).photo ? photoChoisie : null,
+                    schemaDe(type).mandat ? mandatChoisi : null, // 7e argument : le mandat
                 );
 
                 toast(
