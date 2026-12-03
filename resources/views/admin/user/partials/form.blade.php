@@ -1,5 +1,5 @@
 {{-- resources/views/admin/user/partials/form.blade.php --}}
-{{-- Champs communs aux pages create et edit. Variables : $roles, $user (facultatif : présent en édition) --}}
+{{-- Champs communs aux pages create et edit. Variables : $roles, $etats, $etatImpose, $user (facultatif : présent en édition) --}}
 @php
     $estEdition = isset($user) && $user;
     $personne = $estEdition ? $user->personne : null;
@@ -15,6 +15,10 @@
     );
     $roleActuel = old('role', $estEdition ? optional($user->roles->first())->name : null);
     $actif = (bool) old('est_actif', $estEdition ? ($user->est_actif ? 1 : 0) : 1);
+
+    $etats = $etats ?? \App\Models\Etat::orderBy('nom')->get(['id', 'code', 'nom']);
+    $etatImpose = $etatImpose ?? null; // fourni par le contrôleur (null = choix libre)
+    $etatActuel = old('etat_id', $estEdition ? $user->etat_id : null) ?? $etatImpose;
 @endphp
 
 {{-- ===================== IDENTITÉ ===================== --}}
@@ -30,7 +34,7 @@
                         class="text-danger">*</span></label>
                 <select id="nationalite_type" name="nationalite_type"
                     class="form-select @error('nationalite_type') is-invalid @enderror" required>
-                    <option value="nationale" @selected($nationalite === 'nationale')>Nationale (Burkina Faso)</option>
+                    <option value="nationale" @selected($nationalite === 'nationale')>Nationale (pays du compte)</option>
                     <option value="internationale" @selected($nationalite === 'internationale')>Internationale</option>
                 </select>
                 @error('nationalite_type')
@@ -94,13 +98,32 @@
                 @enderror
             </div>
 
-            <div class="col-md-8">
+            <div class="col-md-4">
                 <label for="lieu_naissance" class="form-label fw-bold">Lieu de naissance <span
                         class="text-danger">*</span></label>
                 <input type="text" id="lieu_naissance" name="lieu_naissance"
                     class="form-control @error('lieu_naissance') is-invalid @enderror"
                     value="{{ old('lieu_naissance', $personne->lieu_naissance ?? '') }}" maxlength="150" required>
                 @error('lieu_naissance')
+                    <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+            </div>
+
+            <div class="col-md-4">
+                <label for="etat_id" class="form-label fw-bold">État <span class="text-danger">*</span></label>
+                <select id="etat_id" name="etat_id" class="form-select @error('etat_id') is-invalid @enderror"
+                    @if ($etatImpose) disabled @else required @endif>
+                    <option value="">— Choisir —</option>
+                    @foreach ($etats as $etat)
+                        <option value="{{ $etat->id }}" @selected($etatActuel === $etat->id)>
+                            {{ $etat->nom }} ({{ $etat->code }})
+                        </option>
+                    @endforeach
+                </select>
+                @if ($etatImpose)
+                    <div class="form-text">Le pays de ce compte ne peut pas être modifié ici.</div>
+                @endif
+                @error('etat_id')
                     <div class="invalid-feedback">{{ $message }}</div>
                 @enderror
             </div>
@@ -120,8 +143,8 @@
             <div class="col-md-4">
                 <label for="piece_type" class="form-label fw-bold">Type de pièce <span
                         class="text-danger">*</span></label>
-                <select id="piece_type" name="piece_type" class="form-select @error('piece_type') is-invalid @enderror"
-                    required>
+                <select id="piece_type" name="piece_type"
+                    class="form-select @error('piece_type') is-invalid @enderror" required>
                     <option value="cnib" @selected(old('piece_type', $personne->piece_type ?? 'cnib') === 'cnib')>CNIB</option>
                     <option value="passeport" @selected(old('piece_type', $personne->piece_type ?? 'cnib') === 'passeport')>Passeport</option>
                 </select>
@@ -250,8 +273,8 @@
                     @endif
                 </select>
                 @if ($roleVerrouille)
-                    <div class="form-text">Ce rôle est attribué automatiquement (inscription des candidats, module
-                        Enseignants) : il ne peut pas être modifié ici.</div>
+                    <div class="form-text">Ce rôle est attribué automatiquement (module Enseignants) : il ne peut pas
+                        être modifié ici.</div>
                 @elseif ($estMoi)
                     <div class="form-text">Vous ne pouvez pas modifier votre propre rôle.</div>
                 @endif
@@ -259,41 +282,6 @@
                     <div class="invalid-feedback">{{ $message }}</div>
                 @enderror
             </div>
-
-            {{-- @if ($estEdition)
-                <div class="col-md-6">
-                    <label for="password" class="form-label fw-bold">
-                        {{ $estEdition ? 'Nouveau mot de passe' : 'Mot de passe' }}
-                        @unless ($estEdition)
-                            <span class="text-danger">*</span>
-                        @endunless
-                    </label>
-                    <input type="password" id="password" name="password"
-                        class="form-control @error('password') is-invalid @enderror" autocomplete="new-password"
-                        minlength="12" @unless ($estEdition) required @endunless>
-                    @if ($estEdition)
-                        <div class="form-text">Laissez vide pour conserver le mot de passe actuel (12 caractères
-                            minimum).</div>
-                    @endif
-                    @error('password')
-                        <div class="invalid-feedback">{{ $message }}</div>
-                    @enderror
-                </div>
-
-                <div class="col-md-6">
-                    <label for="password_confirmation" class="form-label fw-bold">Confirmer le mot de passe</label>
-                    <input type="password" id="password_confirmation" name="password_confirmation"
-                        class="form-control" autocomplete="new-password">
-                </div>
-            @else
-                <div class="col-12">
-                    <div class="alert alert-info mb-0" role="note">
-                        <i class="fas fa-envelope me-1"></i>
-                        Un mot de passe temporaire sera <strong>généré automatiquement</strong> et envoyé à
-                        l'utilisateur par e-mail, avec son identifiant de connexion.
-                    </div>
-                </div>
-            @endif --}}
 
             <div class="col-12">
                 {{-- Le champ caché garantit l'envoi de 0 quand la case est décochée --}}
@@ -331,5 +319,30 @@
 
         select.addEventListener('change', maj);
         maj();
+    })();
+
+    // Le pays de résidence suit l'État choisi (ou imposé), tant qu'on ne l'a pas modifié à la main
+    (function() {
+        var etat = document.getElementById('etat_id');
+        var residence = document.getElementById('pays_residence');
+        if (!etat || !residence) return;
+
+        // Nom de l'État sans le code entre parenthèses : « Mali (ML) » → « Mali »
+        function nomEtat() {
+            var opt = etat.options[etat.selectedIndex];
+            return opt && opt.value ? opt.text.replace(/\s*\(.*\)\s*$/, '').trim() : '';
+        }
+
+        var modifieAMain = residence.value !== '' && residence.value !== 'Burkina Faso';
+        residence.addEventListener('input', function() {
+            modifieAMain = true;
+        });
+
+        etat.addEventListener('change', function() {
+            if (!modifieAMain && nomEtat()) residence.value = nomEtat();
+        });
+
+        // Cas d'un État imposé (liste verrouillée) : on préremplit dès l'ouverture
+        if (!modifieAMain && nomEtat()) residence.value = nomEtat();
     })();
 </script>

@@ -34,15 +34,16 @@
                         <div class="row g-2 mb-3">
                             <div class="col-12 col-md-6">
                                 <div class="btn-group w-100" role="group" aria-label="Sens">
+                                    <button type="button" id="don-sens-valider" class="btn btn-sm btn-outline-info">
+                                        À valider <span id="don-nb-valider" class="badge bg-danger ms-1 d-none">0</span>
+                                    </button>
                                     <button type="button" id="don-sens-recus" class="btn btn-sm btn-outline-info active">
                                         Reçus <span id="don-nb-recus" class="badge bg-danger ms-1 d-none">0</span>
                                     </button>
                                     <button type="button" id="don-sens-envoyes" class="btn btn-sm btn-outline-info">
                                         Envoyés
                                     </button>
-                                    <button type="button" id="don-sens-valider" class="btn btn-sm btn-outline-info">
-                                        À valider <span id="don-nb-valider" class="badge bg-danger ms-1 d-none">0</span>
-                                    </button>
+                                    
                                 </div>
                             </div>
                             <div class="col-6 col-md-3">

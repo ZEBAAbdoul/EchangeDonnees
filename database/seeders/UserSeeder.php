@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Etat;
 use App\Models\Personne;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -18,11 +19,29 @@ class UserSeeder extends Seeder
             return;
         }
 
+        // Les États doivent exister avant les comptes (EtatSeeder)
+        if (Etat::count() === 0) {
+            $this->command?->error('Aucun État : lancez d\'abord EtatSeeder et OrganismeSeeder.');
+            return;
+        }
+
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         foreach (['super-admin', 'admin', 'user'] as $role) {
             Role::firstOrCreate(['name' => $role]);
         }
+
+        // Super-administrateur (Burkina Faso) : voit tous les pays dans la gestion des utilisateurs
+        $this->createUser(
+            prenom: 'Super',
+            nom: 'ADMIN',
+            email: 'superadmin@dgti.bf',
+            pieceNumero: 'B00000099',
+            role: 'super-admin',
+            pays: 'Burkina Faso',
+            indicatif: '+226',
+            codePays: 'BF',
+        );
 
         // ==============================
         // BURKINA FASO
@@ -50,7 +69,6 @@ class UserSeeder extends Seeder
             codePays: 'BF',
         );
 
-
         // ==============================
         // MALI
         // ==============================
@@ -67,8 +85,8 @@ class UserSeeder extends Seeder
         );
 
         $this->createUser(
-            prenom: 'DIALLO',
-            nom: 'Abdoulaye',
+            prenom: 'Abdoulaye',
+            nom: 'DIALLO',
             email: 'user@mali.ml',
             pieceNumero: 'ML00000002',
             role: 'user',
@@ -108,7 +126,7 @@ class UserSeeder extends Seeder
         $this->command?->info('Comptes utilisateurs BF, Mali et Niger traités.');
         $this->command?->warn(
             'Mot de passe commun : SEED_USER_PASSWORD dans .env, sinon sid@dgti2026. '
-            . 'Ne jamais utiliser ces comptes de démonstration en production.'
+                . 'Ne jamais utiliser ces comptes de démonstration en production.'
         );
     }
 
@@ -122,11 +140,22 @@ class UserSeeder extends Seeder
         string $indicatif,
         string $codePays,
     ): User {
+        $etat = Etat::where('code', $codePays)->first();
+
+        if (! $etat) {
+            $this->command?->warn("État {$codePays} introuvable pour {$email}.");
+        }
+
         $existant = User::where('email', $email)->first();
 
         if ($existant) {
             if (! $existant->hasRole($role)) {
                 $existant->assignRole($role);
+            }
+
+            // Rattrapage : un compte créé avant la colonne etat_id reçoit son pays
+            if ($etat && $existant->etat_id !== $etat->id) {
+                $existant->forceFill(['etat_id' => $etat->id])->save();
             }
 
             return $existant;
@@ -140,13 +169,13 @@ class UserSeeder extends Seeder
                 'nom'                 => $nom,
                 'prenom'              => $prenom,
                 'sexe'                => 'M',
-                'date_naissance'       => '1990-01-01',
-                'lieu_naissance'       => $pays,
-                'piece_type'           => 'cnib',
-                'telephone_indicatif'  => $indicatif,
-                'telephone'            => '70000000',
-                'ville'                => 'Ville principale',
-                'pays_residence'       => $pays,
+                'date_naissance'      => '1990-01-01',
+                'lieu_naissance'      => $pays,
+                'piece_type'          => 'cnib',
+                'telephone_indicatif' => $indicatif,
+                'telephone'           => '70000000',
+                'ville'               => 'Ville principale',
+                'pays_residence'      => $pays,
             ]
         );
 
@@ -154,7 +183,8 @@ class UserSeeder extends Seeder
             'id'          => (string) Str::uuid(),
             'personne_id' => $personne->id,
             'email'       => $email,
-            'password'     => bcrypt(env('SEED_USER_PASSWORD', 'sid@dgti2026')),
+            'password'    => bcrypt(env('SEED_USER_PASSWORD', 'sid@dgti2026')),
+            'etat_id'     => $etat?->id,
         ]);
 
         $user->assignRole($role);

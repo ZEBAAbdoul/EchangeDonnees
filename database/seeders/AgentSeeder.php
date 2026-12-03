@@ -164,6 +164,20 @@ class AgentSeeder extends Seeder
             }
 
             // 11. Créer ou mettre à jour l'agent
+            // $agent = Agent::updateOrCreate(
+            //     [
+            //         'user_id' => $user->id,
+            //     ],
+            //     [
+            //         'organisme_id' => $organisme->id,
+            //         'nom'          => $this->nomDe($user, $personne),
+            //         'fonction'     => $fonction,
+            //         'habilitation' => $habilitation,
+            //         'est_admin'    => $admin,
+            //         'actif'        => (bool) ($user->est_actif ?? true),
+            //     ]
+            // );
+                        // 11. Créer ou mettre à jour l'agent
             $agent = Agent::updateOrCreate(
                 [
                     'user_id' => $user->id,
@@ -177,6 +191,11 @@ class AgentSeeder extends Seeder
                     'actif'        => (bool) ($user->est_actif ?? true),
                 ]
             );
+
+            // 11 bis. Le pays du compte suit celui de l'organisme de l'agent
+            if ($user->etat_id !== $etat->id) {
+                $user->forceFill(['etat_id' => $etat->id])->save();
+            }
 
             // 12. Afficher le résultat
             $this->command?->info(sprintf(

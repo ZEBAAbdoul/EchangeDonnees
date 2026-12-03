@@ -2,37 +2,79 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\View\View;
-use Spatie\Permission\Models\Role;
-
 use App\Http\Controllers\Controller;
+use App\Models\Etat;
 use App\Models\Personne;
+use App\Models\User;
 use App\Notifications\CompteCreeNotification;
 use Illuminate\Auth\Events\Registered;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
-use Illuminate\Database\QueryException;
+use Illuminate\View\View;
+use Spatie\Permission\Models\Role;
 
 class UserController extends Controller
 {
     /**
      * Rôles qu'on ne peut PAS attribuer depuis la gestion des utilisateurs (noms en minuscules).
      * - enseignant : créés depuis le module « Enseignants »
-     * - user       : rôle des candidats, attribué automatiquement à l'inscription
      */
-    private const ROLES_NON_ATTRIBUABLES = ['enseignant', 'user'];
+    private const ROLES_NON_ATTRIBUABLES = ['enseignant'];
 
     /** Mot de passe attribué lors d'une réinitialisation par un administrateur. */
-    private const MOT_DE_PASSE_PAR_DEFAUT = 'enef@enef2026';
+    private const MOT_DE_PASSE_PAR_DEFAUT = 'sid@dgti2026';
 
+    /* =====================================================
+     |                PÉRIMÈTRE PAR PAYS
+     ===================================================== */
+
+    /**
+     * Pays de l'administrateur connecté.
+     * - null  : super-admin, il voit tous les pays ;
+     * - sinon : identifiant de l'État, toutes les requêtes sont limitées à ce pays.
+     * Un compte sans agent (donc sans pays) n'a accès à rien : on refuse plutôt que de tout montrer.
+     */
+    private function etatDeLAdmin(): ?string
+    {
+        $moi = auth()->user();
+
+        if ($moi->hasRole('super-admin')) {
+            return null;
+        }
+
+        return $moi->agent?->etatId()
+            ?? abort(403, "Votre compte n'est rattaché à aucun pays.");
+    }
+
+    /**
+     * État imposé au compte créé ou modifié (null = choix libre dans la liste déroulante).
+     * Un compte qui est déjà agent garde le pays de son organisme : il ne se change pas ici.
+     */
+    private function etatForce(?User $cible = null): ?string
+    {
+        if ($cible && $cible->agent) {
+            return $cible->agent->etatId();
+        }
+
+        return $this->etatDeLAdmin();
+    }
+
+    /** Liste des États proposés dans le formulaire. */
+    private function etatsDisponibles()
+    {
+        return Etat::orderBy('nom')->get(['id', 'code', 'nom']);
+    }
+
+    /* =====================================================
+     |                 ACCÈS AUX COMPTES
+     ===================================================== */
 
     /** Rôles proposés dans les formulaires de création / modification. */
     private function rolesAttribuables()
@@ -44,12 +86,16 @@ class UserController extends Controller
     }
 
     /**
-     * Les comptes masqués (super-admin) n'apparaissent pas dans la liste : on bloque aussi l'accès
-     * direct par URL (édition, suppression…) pour quiconque n'est pas lui-même super-admin.
+     * Refuse (404) l'accès direct par URL à un compte que l'administrateur ne doit pas voir :
+     * - les comptes masqués (super-admin), sauf pour un super-admin ;
+     * - les comptes d'un autre pays, pour un administrateur de pays.
      */
-    private function refuserSiMasque(User $user): void
+    private function refuserSiInaccessible(User $user): void
     {
         abort_if($user->estMasque() && ! auth()->user()->hasRole('super-admin'), 404);
+
+        $etat = $this->etatDeLAdmin();
+        abort_if($etat !== null && $user->etat_id !== $etat, 404);
     }
 
     /** Le compte possède-t-il déjà un rôle non attribuable (ex. enseignant) ? Son rôle est alors figé. */
@@ -64,7 +110,10 @@ class UserController extends Controller
     public function index(Request $request)
     {
         if ($request->ajax()) {
+            $etat = $this->etatDeLAdmin();
+
             $users = User::visibles()->with(['roles', 'personne']) // super-admin masqué de la liste
+                ->when($etat, fn($q) => $q->deLEtat($etat)) // un administrateur ne voit que son pays
                 ->when($request->role, fn($q) => $q->whereHas('roles', fn($r) => $r->where('name', $request->role)))
                 ->when($request->date, fn($q) => $q->whereDate('created_at', $request->date))
                 ->byStatut($request->statut); // ← filtre Actifs / Désactivés (scope du modèle User)
@@ -97,7 +146,9 @@ class UserController extends Controller
     // 🔹 Statistiques utilisateurs (AJAX)
     public function stats(Request $request)
     {
-        $users = User::visibles();
+        $etat = $this->etatDeLAdmin();
+
+        $users = User::visibles()->when($etat, fn($q) => $q->deLEtat($etat));
 
         if ($request->date) {
             $users->whereDate('created_at', $request->date);
@@ -114,7 +165,7 @@ class UserController extends Controller
     public function show($id)
     {
         $user = User::with('roles')->findOrFail($id);
-        $this->refuserSiMasque($user);
+        $this->refuserSiInaccessible($user);
 
         return response()->json($user);
     }
@@ -123,28 +174,34 @@ class UserController extends Controller
     public function create(): View
     {
         $roles = $this->rolesAttribuables();
+        $etats = $this->etatsDisponibles();
+        $etatImpose = $this->etatForce();
 
-        return view('admin.user.create', compact('roles'));
+        return view('admin.user.create', compact('roles', 'etats', 'etatImpose'));
     }
 
     // 🔹 Créer un utilisateur : état civil (Personne) puis compte rattaché.
-    //    Le mot de passe est généré automatiquement et envoyé par e-mail avec l'identifiant.
+    //    Le mot de passe est celui par défaut, envoyé par e-mail avec l'identifiant.
 
     public function store(Request $request): RedirectResponse
     {
         $data = $request->validate($this->rules($request), $this->messages());
 
+        // Le pays est celui de l'administrateur (champ verrouillé) ; le super-admin choisit librement
+        $etat = Etat::findOrFail($this->etatForce() ?? $data['etat_id']);
+
         $motDePasse = self::MOT_DE_PASSE_PAR_DEFAUT;
 
         try {
-            $user = DB::transaction(function () use ($data, $request, $motDePasse) {
-                $personne = Personne::create($this->personneData($data));
+            $user = DB::transaction(function () use ($data, $request, $motDePasse, $etat) {
+                $personne = Personne::create($this->personneData($data, $etat->nom));
 
                 $user = new User([
                     'personne_id' => $personne->id,
                     'email' => $data['email'],
                     'password' => Hash::make($motDePasse),
                     'mode' => 'dark',
+                    'etat_id' => $etat->id,
                     // Compte créé par un administrateur : adresse considérée comme vérifiée
                     // (sinon le middleware "verified" bloquerait l'accès sans qu'aucun e-mail ne soit envoyé)
                     'email_verified_at' => now(),
@@ -187,20 +244,25 @@ class UserController extends Controller
     // 🔹 Page de modification
     public function edit(User $user): View
     {
-        $user->load(['personne', 'roles']);
-        $this->refuserSiMasque($user);
+        $user->load(['personne', 'roles', 'agent.organisme']);
+        $this->refuserSiInaccessible($user);
         $roles = $this->rolesAttribuables();
         $roleVerrouille = $this->aRoleVerrouille($user);
+        $etats = $this->etatsDisponibles();
+        $etatImpose = $this->etatForce($user);
 
-        return view('admin.user.edit', compact('user', 'roles', 'roleVerrouille'));
+        return view('admin.user.edit', compact('user', 'roles', 'roleVerrouille', 'etats', 'etatImpose'));
     }
 
     // 🔹 Mettre à jour un utilisateur (état civil + compte)
     public function update(Request $request, User $user): RedirectResponse
     {
-        $user->load(['personne', 'roles']);
-        $this->refuserSiMasque($user);
+        $user->load(['personne', 'roles', 'agent.organisme']);
+        $this->refuserSiInaccessible($user);
         $data = $request->validate($this->rules($request, $user), $this->messages());
+
+        // Pays : imposé (administrateur de pays, ou compte déjà agent), sinon valeur choisie, sinon inchangé
+        $etat = Etat::find($this->etatForce($user) ?? ($data['etat_id'] ?? $user->etat_id));
 
         // Sur son propre compte : ni changement de rôle, ni désactivation (risque de verrouillage)
         $estMoi = $user->is($request->user());
@@ -208,15 +270,19 @@ class UserController extends Controller
         $roleFige = $estMoi || $this->aRoleVerrouille($user);
 
         try {
-            DB::transaction(function () use ($data, $request, $user, $estMoi, $roleFige) {
+            DB::transaction(function () use ($data, $request, $user, $estMoi, $roleFige, $etat) {
                 if ($user->personne) {
-                    $user->personne->update($this->personneData($data));
+                    $user->personne->update($this->personneData($data, $etat?->nom));
                 } else {
                     // Ancien compte sans état civil : on le crée maintenant
-                    $user->personne_id = Personne::create($this->personneData($data))->id;
+                    $user->personne_id = Personne::create($this->personneData($data, $etat?->nom))->id;
                 }
 
                 $user->email = $data['email'];
+
+                if ($etat) {
+                    $user->etat_id = $etat->id;
+                }
 
                 if (!empty($data['password'])) {
                     $user->password = Hash::make($data['password']);
@@ -252,6 +318,7 @@ class UserController extends Controller
         $personneId = $user?->personne?->id;
         $estMoi = $user && $user->is($request->user());
         $roleFige = $user && ($estMoi || $this->aRoleVerrouille($user));
+        $etatFixe = $this->etatForce($user) !== null;
 
         return [
             'nationalite_type' => ['required', Rule::in(['nationale', 'internationale'])],
@@ -267,6 +334,11 @@ class UserController extends Controller
             'sexe' => ['required', Rule::in(['M', 'F'])],
             'date_naissance' => ['required', 'date', 'before:today'],
             'lieu_naissance' => ['required', 'string', 'max:150'],
+
+            // Champ verrouillé (donc non envoyé) pour un administrateur de pays : le serveur impose la valeur
+            'etat_id' => $etatFixe
+                ? ['nullable']
+                : ['required', 'uuid', Rule::exists('etats', 'id')],
 
             'piece_type' => ['required', Rule::in(['cnib', 'passeport'])],
             'piece_numero' => [
@@ -293,7 +365,7 @@ class UserController extends Controller
                 'max:255',
                 Rule::unique('users', 'email')->ignore($user?->id),
             ],
-            // À l'édition : facultatif. À la création : généré automatiquement (aucun champ dans le formulaire).
+            // À l'édition : facultatif. À la création : mot de passe par défaut (aucun champ dans le formulaire).
             'password' => $user
                 ? ['nullable', 'confirmed', Rules\Password::defaults()]
                 : ['nullable'],
@@ -308,8 +380,6 @@ class UserController extends Controller
 
                     if ($role === 'enseignant') {
                         $fail('Le rôle « ' . $value . ' » ne peut pas être attribué ici : les enseignants se gèrent depuis le module Enseignants.');
-                    } elseif ($role === 'user') {
-                        $fail('Le rôle « ' . $value . ' » est attribué automatiquement lors de l\'inscription des candidats : il ne peut pas être choisi ici.');
                     } elseif (in_array($role, User::ROLES_MASQUES, true)) {
                         $fail('Le rôle « ' . $value . ' » ne peut pas être attribué depuis cette page.');
                     }
@@ -327,6 +397,7 @@ class UserController extends Controller
             'email.unique' => 'Cette adresse e-mail est déjà utilisée par un autre compte.',
             'date_naissance.before' => 'La date de naissance doit être antérieure à aujourd\'hui.',
             'role.exists' => 'Le rôle sélectionné est invalide.',
+            'etat_id.required' => 'Choisissez l\'État du compte.',
         ];
     }
 
@@ -364,14 +435,15 @@ class UserController extends Controller
 
     /**
      * Données de la table "personnes" extraites des champs validés.
+     * Une nationalité « nationale » est celle du pays du compte (Burkina Faso, Mali, Niger…).
      */
-    private function personneData(array $data): array
+    private function personneData(array $data, ?string $paysDuCompte = null): array
     {
         return [
             'nationalite_type' => $data['nationalite_type'],
             'pays_nationalite' => $data['nationalite_type'] === 'internationale'
                 ? $data['pays_nationalite']
-                : 'Burkina Faso',
+                : ($paysDuCompte ?? 'Burkina Faso'),
             'nom' => $data['nom'],
             'prenom' => $data['prenom'],
             'sexe' => $data['sexe'],
@@ -387,12 +459,11 @@ class UserController extends Controller
         ];
     }
 
-
     // 🔹 Supprimer un utilisateur (AJAX)
     public function destroy(Request $request, $id)
     {
         $user = User::findOrFail($id);
-        $this->refuserSiMasque($user);
+        $this->refuserSiInaccessible($user);
 
         // On ne peut pas supprimer son propre compte (risque de se verrouiller hors de l'application)
         if ($user->is($request->user())) {
@@ -518,6 +589,8 @@ class UserController extends Controller
      */
     public function resetPassword(Request $request, User $user)
     {
+        $this->refuserSiInaccessible($user);
+
         // Pour son propre compte, on passe par la page Profil
         if ($user->is($request->user())) {
             return response()->json(
@@ -550,6 +623,8 @@ class UserController extends Controller
      */
     public function toggle(Request $request, User $user)
     {
+        $this->refuserSiInaccessible($user);
+
         // On ne peut pas se désactiver soi-même (risque de se verrouiller hors de l'application)
         if ($user->is($request->user())) {
             $message = 'Vous ne pouvez pas désactiver votre propre compte.';
