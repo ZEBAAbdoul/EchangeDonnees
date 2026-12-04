@@ -1286,7 +1286,7 @@
                     cle: "immatriculation",
                     libelle: "Immatriculation",
                     type: "text",
-                    requis: true,
+                    requis: false,
                 },
                 {
                     cle: "pays",
