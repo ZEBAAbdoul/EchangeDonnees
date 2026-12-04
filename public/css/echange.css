@@ -132,3 +132,35 @@
     .sed-fiche-photo { float: none; width: 100%; max-width: 240px; margin: 0 auto 14px; }
 }
 
+/* Style pour les type de données */
+/* ---------- Couleur par type d'échange ---------- */
+.sed-type {
+    --c: #546e7a;
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: .68rem; font-weight: 700; text-transform: uppercase;
+    padding: 2px 9px; border-radius: 10px;
+    color: #fff; background: var(--c); white-space: nowrap;
+}
+
+[data-type="personne"] { --c: #d93025; }  /* notice rouge */
+[data-type="vehicule"] { --c: #ef6c00; }  /* orange */
+[data-type="alerte"]   { --c: #ffb300; }  /* ambre */
+[data-type="incident"] { --c: #8e24aa; }  /* violet */
+[data-type="demande"]  { --c: #1e88e5; }  /* bleu */
+
+/* l'ambre est clair : texte sombre pour rester lisible */
+.sed-type[data-type="alerte"] { color: #1a1a1a; }
+
+/* liseré coloré à gauche de chaque ligne */
+#table-donnees tbody tr[data-type] > td:first-child {
+    box-shadow: inset 4px 0 0 var(--c);
+}
+
+/* fiche de détail */
+.sed-fiche[data-type] .sed-fiche-titre {
+    border-left: 4px solid var(--c); padding-left: 10px;
+}
+.sed-fiche[data-type] .sed-champs dd {
+    border-left-color: var(--c);
+}
+

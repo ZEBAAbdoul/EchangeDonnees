@@ -1644,10 +1644,14 @@
                         : ""),
             );
             const sc = schemaDe(d.type);
+            tr.dataset.type = d.type; // colore le liseré de la ligne
 
             const tdType = el("td", "text-nowrap");
-            tdType.appendChild(el("i", "fas " + sc.icone + " me-2 text-info"));
-            tdType.appendChild(document.createTextNode(sc.libelle));
+            const badgeType = el("span", "sed-type");
+            badgeType.dataset.type = d.type;
+            badgeType.appendChild(el("i", "fas " + sc.icone));
+            badgeType.appendChild(document.createTextNode(sc.libelle));
+            tdType.appendChild(badgeType);
             tr.appendChild(tdType);
 
             const tdObjet = el("td", "", d.erreur ? "(illisible)" : d.objet);
@@ -2281,14 +2285,16 @@
     }
 
     function rendreDetailDonnee(d) {
+        $("#don-detail-contenu").dataset.type = d.type; // titre et champs prennent la couleur du type
         $("#don-detail-vide").classList.add("d-none");
         $("#don-detail-contenu").classList.remove("d-none");
 
         const sc = schemaDe(d.type);
         const badges = $("#don-detail-badges");
         badges.textContent = "";
-        const typeBadge = el("span", "badge bg-info text-dark");
-        typeBadge.appendChild(el("i", "fas " + sc.icone + " me-1"));
+        const typeBadge = el("span", "sed-type");
+        typeBadge.dataset.type = d.type;
+        typeBadge.appendChild(el("i", "fas " + sc.icone));
         typeBadge.appendChild(document.createTextNode(sc.libelle));
         badges.appendChild(typeBadge);
         badges.appendChild(
