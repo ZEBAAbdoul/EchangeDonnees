@@ -5,10 +5,31 @@
 
         <div class="col-lg-5">
 
+            {{-- Nouveau navigateur ou ordinateur : importer d'abord la sauvegarde --}}
+<div class="card mb-3" id="zone-import">
+    <div class="card-header">
+        <i class="fas fa-upload me-1"></i> J'ai déjà un trousseau (autre navigateur ou ordinateur)
+    </div>
+    <div class="card-body">
+        <div id="alerte-cle-existante" class="alert alert-info d-none" role="alert">
+            <i class="fas fa-circle-info me-1"></i>
+            Un trousseau est déjà enregistré pour votre compte.
+            <strong>Importez votre sauvegarde</strong> au lieu d'en créer un nouveau.
+        </div>
+        <p class="small text-muted">
+            Choisissez le fichier de sauvegarde exporté depuis votre premier navigateur.
+            Vous saisirez ensuite votre phrase secrète habituelle pour le déverrouiller.
+        </p>
+        <label class="btn btn-primary w-100 mb-0" for="fichier-import-initial">
+            <i class="fas fa-upload me-1"></i> Importer ma sauvegarde
+        </label>
+        <input type="file" id="fichier-import-initial" accept=".json,application/json" class="d-none">
+    </div>
+</div>
+
             {{-- Création (première utilisation) --}}
             <div class="card mb-3" id="zone-creation">
-                <div class="card-header"><i class="fas fa-key me-1"></i> Créer mon trousseau</div>
-                <div class="card-body">
+<div class="card-header"><i class="fas fa-key me-1"></i> Pas de sauvegarde : créer un nouveau trousseau</div>                <div class="card-body">
                     <p class="small text-muted">
                         Choisissez une phrase secrète d'au moins 12 caractères. Elle protège vos clés sur cet appareil.
                         <strong class="text-warning">Si vous la perdez, vos messages seront définitivement illisibles :

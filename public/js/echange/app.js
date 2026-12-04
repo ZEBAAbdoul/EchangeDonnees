@@ -178,6 +178,10 @@
         $("#zone-deverrouillage").classList.toggle("d-none", !existe || ouvert);
         $("#zone-cles").classList.toggle("d-none", !existe);
 
+        const zoneImport = $("#zone-import");
+        if (zoneImport) zoneImport.classList.toggle("d-none", existe);
+        signalerCleExistante();
+
         const pub = E.trousseau.publiques();
         $("#mon-empreinte").textContent = pub
             ? E.empreinte(pub.cle_chiffrement, pub.cle_signature)
@@ -317,6 +321,69 @@
         );
     }
 
+    /** Navigateur sans trousseau alors que le serveur connaît déjà une clé : on pousse vers l'import. */
+    async function signalerCleExistante() {
+        const alerte = $("#alerte-cle-existante");
+        if (!alerte) return;
+        if (E.trousseau.existe()) {
+            alerte.classList.add("d-none");
+            return;
+        }
+        try {
+            const moi = await E.api.moi();
+            alerte.classList.toggle("d-none", !moi.cle_active);
+        } catch (e) {
+            alerte.classList.add("d-none");
+        }
+    }
+
+    /** Import d'une sauvegarde (depuis la carte « J'ai déjà un trousseau » ou depuis « Mon identité »). */
+    async function importerSauvegarde(ev) {
+        const champ = ev.target;
+        const fichier = champ.files[0];
+        champ.value = "";
+        if (!fichier) return;
+
+        await agir(null, async function () {
+            const json = await fichier.text();
+
+            let ecraser = false;
+            if (E.trousseau.existe()) {
+                ecraser = confirm(
+                    "Un trousseau existe déjà sur cet appareil. Le remplacer par la sauvegarde ?",
+                );
+                if (!ecraser) return;
+            }
+
+            // La sauvegarde doit correspondre à la clé enregistrée sur le serveur pour ce compte
+            try {
+                const blob = JSON.parse(json);
+                const moi = await E.api.moi();
+                if (
+                    moi.cle_active &&
+                    blob.pub &&
+                    blob.pub.box !== moi.cle_active.cle_chiffrement &&
+                    !confirm(
+                        "Cette sauvegarde ne correspond pas à la clé actuellement enregistrée pour votre compte " +
+                            "(sauvegarde ancienne ou d'un autre compte).\n\n" +
+                            "Si vous continuez, elle pourra remplacer votre clé active au déverrouillage.\n\n" +
+                            "Importer quand même ?",
+                    )
+                )
+                    return;
+            } catch (e) {
+                /* JSON invalide ou réseau coupé : importer() donnera le bon message */
+            }
+
+            E.trousseau.importer(json, ecraser);
+            rendreTrousseau();
+            toast(
+                "Sauvegarde importée. Saisissez votre phrase secrète pour déverrouiller.",
+                "success",
+            );
+        });
+    }
+
     function brancherTrousseau() {
         // Création
         $("#btn-creer-trousseau").addEventListener("click", function (ev) {
@@ -341,6 +408,18 @@
                 );
                 await chargerConversations();
             });
+            const alerte = $("#alerte-cle-existante");
+            if (
+                alerte &&
+                !alerte.classList.contains("d-none") &&
+                !confirm(
+                    "Un trousseau existe déjà pour votre compte (créé sur un autre navigateur).\n\n" +
+                        "En créer un nouveau remplace votre clé : vos anciens messages, documents et échanges " +
+                        "resteront ILLISIBLES.\n\nSi vous avez une sauvegarde, annulez et importez-la.\n\n" +
+                        "Créer quand même un nouveau trousseau ?",
+                )
+            )
+                return;
         });
 
         // Déverrouillage
@@ -438,31 +517,35 @@
             }
         });
 
-        $("#fichier-import").addEventListener("change", function (ev) {
-            const fichier = ev.target.files[0];
-            if (!fichier) return;
-            const lecteur = new FileReader();
-            lecteur.onload = function () {
-                try {
-                    let ecraser = false;
-                    if (E.trousseau.existe()) {
-                        ecraser = confirm(
-                            "Un trousseau existe déjà sur cet appareil. Le remplacer par la sauvegarde ?",
-                        );
-                        if (!ecraser) return;
-                    }
-                    E.trousseau.importer(String(lecteur.result), ecraser);
-                    rendreTrousseau();
-                    toast(
-                        "Sauvegarde importée. Saisissez votre phrase secrète pour déverrouiller.",
-                        "success",
-                    );
-                } catch (e) {
-                    toast(e.message, "error");
-                }
-            };
-            lecteur.readAsText(fichier);
-            ev.target.value = "";
+        // $("#fichier-import").addEventListener("change", function (ev) {
+        //     const fichier = ev.target.files[0];
+        //     if (!fichier) return;
+        //     const lecteur = new FileReader();
+        //     lecteur.onload = function () {
+        //         try {
+        //             let ecraser = false;
+        //             if (E.trousseau.existe()) {
+        //                 ecraser = confirm(
+        //                     "Un trousseau existe déjà sur cet appareil. Le remplacer par la sauvegarde ?",
+        //                 );
+        //                 if (!ecraser) return;
+        //             }
+        //             E.trousseau.importer(String(lecteur.result), ecraser);
+        //             rendreTrousseau();
+        //             toast(
+        //                 "Sauvegarde importée. Saisissez votre phrase secrète pour déverrouiller.",
+        //                 "success",
+        //             );
+        //         } catch (e) {
+        //             toast(e.message, "error");
+        //         }
+        //     };
+        //     lecteur.readAsText(fichier);
+        //     ev.target.value = "";
+        // });
+        ["#fichier-import", "#fichier-import-initial"].forEach(function (sel) {
+            const champ = $(sel);
+            if (champ) champ.addEventListener("change", importerSauvegarde);
         });
     }
 
