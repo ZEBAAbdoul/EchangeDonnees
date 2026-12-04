@@ -1176,7 +1176,7 @@
             libelle: "Alerte sécuritaire",
             icone: "fa-bell",
             champs: [
-                { cle: "objet", libelle: "Objet", type: "text", requis: true },
+                // { cle: "objet", libelle: "Objet", type: "text", requis: true },
                 {
                     cle: "gravite",
                     libelle: "Gravité",
@@ -1214,7 +1214,7 @@
             photo: { libelle: "Photo de la personne" },
             mandat: { libelle: "Scan du mandat de justice" },
             champs: [
-                { cle: "objet", libelle: "Objet", type: "text", requis: true },
+                // { cle: "objet", libelle: "Objet", type: "text", requis: true },
                 { cle: "nom", libelle: "Nom", type: "text", requis: true },
                 { cle: "prenoms", libelle: "Prénoms", type: "text" },
                 { cle: "alias", libelle: "Alias", type: "text" },
@@ -1281,7 +1281,7 @@
             icone: "fa-car",
             photo: { libelle: "Photo du véhicule" },
             champs: [
-                { cle: "objet", libelle: "Objet", type: "text", requis: true },
+                // { cle: "objet", libelle: "Objet", type: "text", requis: true },
                 {
                     cle: "immatriculation",
                     libelle: "Immatriculation",
@@ -1323,7 +1323,7 @@
             libelle: "Rapport d'incident",
             icone: "fa-triangle-exclamation",
             champs: [
-                { cle: "objet", libelle: "Objet", type: "text", requis: true },
+                // { cle: "objet", libelle: "Objet", type: "text", requis: true },
                 {
                     cle: "date_heure",
                     libelle: "Date et heure",
@@ -1349,7 +1349,7 @@
             libelle: "Demande d'information",
             icone: "fa-circle-question",
             champs: [
-                { cle: "objet", libelle: "Objet", type: "text", requis: true },
+                // { cle: "objet", libelle: "Objet", type: "text", requis: true },
                 {
                     cle: "details",
                     libelle: "Détails de la demande",
