@@ -95,6 +95,7 @@
                                     <option value="4">Secret</option>
                                 </select>
                             </div>
+                            {{-- Div de fermeture --}}
                             <div class="col-6 col-md-3">
                                 <input type="date" id="don-f-du" class="form-control form-control-sm"
                                     aria-label="Du">
