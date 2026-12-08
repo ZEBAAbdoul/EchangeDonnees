@@ -439,6 +439,11 @@
                 "/admin/audit" +
                     (action ? "?action=" + encodeURIComponent(action) : ""),
             ),
+
+        signalerDonnees: (id, charge) =>
+            requete("POST", "/donnees/" + id + "/signalements", charge),
+        cloturerDonnees: (id, charge) =>
+            requete("POST", "/donnees/" + id + "/cloturer", charge),
     };
 
     /* ------------------------------------------------------------------ */
@@ -1859,6 +1864,17 @@
                 valideursExiges: [],
                 valideursIndisponibles: [],
                 verification: null,
+
+                cloture: d.cloture
+                    ? {
+                          par: d.cloture.par,
+                          motif: d.cloture.motif,
+                          le: d.cloture.le,
+                          signatureOk: null,
+                          note: null,
+                      }
+                    : null,
+                signalements: [],
             };
 
             let cle = null;
@@ -1965,6 +1981,86 @@
                         }
                     }
                 });
+
+                // Signalements (déchiffrés avec leur propre clé, signature vérifiée)
+                sortie.signalements = (d.signalements || []).map(function (s) {
+                    const r = {
+                        id: s.id,
+                        agent: s.agent,
+                        nature: s.nature,
+                        date: s.created_at,
+                        texte: null,
+                        signatureOk: null,
+                        erreur: null,
+                    };
+                    try {
+                        const auteur = annuaire.get(s.agent.id);
+                        r.signatureOk =
+                            !!(auteur && auteur.cle_signature) &&
+                            signatureValide(
+                                s.signature,
+                                aSignerSignalement(
+                                    d.id,
+                                    s.nature,
+                                    d.signature,
+                                    s.nonce,
+                                    s.contenu_chiffre,
+                                ),
+                                auteur.cle_signature,
+                            );
+                        const cleS = sodium.crypto_box_seal_open(
+                            deB64(s.ma_cle),
+                            k.boxPk,
+                            k.boxSk,
+                        );
+                        const obj = JSON.parse(
+                            enTexte(
+                                sodium.crypto_secretbox_open_easy(
+                                    deB64(s.contenu_chiffre),
+                                    deB64(s.nonce),
+                                    cleS,
+                                ),
+                            ),
+                        );
+                        sodium.memzero(cleS);
+                        r.texte = String(obj.t);
+                        r.date = obj.d || s.created_at;
+                    } catch (e) {
+                        r.erreur = "Signalement illisible.";
+                    }
+                    return r;
+                });
+
+                // Clôture : signature de l'État émetteur + note
+                if (d.cloture) {
+                    const qui = annuaire.get(d.cloture.par.id);
+                    sortie.cloture.signatureOk =
+                        !!(qui && qui.cle_signature && d.cloture.signature) &&
+                        signatureValide(
+                            d.cloture.signature,
+                            aSignerCloture(
+                                d.id,
+                                d.cloture.motif,
+                                d.signature,
+                                d.cloture.note_nonce,
+                                d.cloture.note_chiffree,
+                            ),
+                            qui.cle_signature,
+                        );
+                    if (d.cloture.note_chiffree && d.cloture.note_nonce) {
+                        try {
+                            sortie.cloture.note = enTexte(
+                                sodium.crypto_secretbox_open_easy(
+                                    deB64(d.cloture.note_chiffree),
+                                    deB64(d.cloture.note_nonce),
+                                    cle,
+                                ),
+                            );
+                        } catch (e) {
+                            sortie.cloture.note = null;
+                        }
+                    }
+                }
 
                 // Gestion des valideurs exigés
                 sortie.valideursExiges = Array.isArray(clair.valideurs)
@@ -2221,6 +2317,192 @@
         return api.libererDonnees(d.id, { enveloppes: enveloppes });
     }
 
+    /* ---- Suivi des recherches : signalement et clôture ---- */
+    const TYPES_RECHERCHE = ["personne", "vehicule"];
+    const NATURES_SIGNALEMENT = ["information", "retrouve"];
+    const MOTIFS_CLOTURE = ["retrouve", "sans_objet"];
+
+    const aSignerSignalement = (
+        echangeId,
+        nature,
+        signatureEchange,
+        nonce,
+        contenu,
+    ) =>
+        enOctets(
+            ["sig", echangeId, nature, signatureEchange, nonce, contenu].join(
+                "|",
+            ),
+        );
+
+    const aSignerCloture = (
+        echangeId,
+        motif,
+        signatureEchange,
+        noteNonce,
+        noteChiffre,
+    ) =>
+        enOctets(
+            [
+                "clos",
+                echangeId,
+                motif,
+                signatureEchange,
+                noteNonce || "",
+                noteChiffre || "",
+            ].join("|"),
+        );
+
+    /** Un destinataire signale : « information » ou « retrouvé ». Lisible seulement par l'expéditeur et les admins de son État. */
+    async function signalerDonnees(d, nature, texte) {
+        await ready;
+        const k = Trousseau.cles();
+
+        if (TYPES_RECHERCHE.indexOf(d.type) === -1)
+            throw new Error("Ce type d'échange ne se signale pas.");
+        if (NATURES_SIGNALEMENT.indexOf(nature) === -1)
+            throw new Error("Nature de signalement inconnue.");
+        if (d.sens !== "recu")
+            throw new Error("Seul un destinataire peut signaler.");
+        if (d.cloture) throw new Error("Cette recherche est clôturée.");
+        if (d.erreur) throw new Error(d.erreur);
+        if (d.signatureValide !== true)
+            throw new Error(
+                "La signature de l'expéditeur n'a pas pu être vérifiée : signalement impossible.",
+            );
+
+        const message = String(texte || "").trim();
+        if (!message)
+            throw new Error(
+                "Décrivez ce que vous savez (lieu, date, circonstances).",
+            );
+        if (message.length > 2000)
+            throw new Error("Texte trop long (2000 caractères maximum).");
+
+        const annuaire = await Confiance.charger(true);
+        const alertes = Confiance.changements();
+        const exp = annuaire.get(d.expediteur.id);
+        if (!exp) throw new Error("Expéditeur absent de l'annuaire.");
+
+        // Lecteurs : expéditeur, moi, administrateurs actifs de l'État émetteur (ceux qui ont une clé valide)
+        const obligatoires = clesDe(
+            [exp.id, APP.agent.id],
+            annuaire,
+            alertes,
+            false,
+        );
+        const admins = Array.from(annuaire.values())
+            .filter(
+                (a) =>
+                    a.est_admin &&
+                    a.etat === exp.etat &&
+                    a.cle_chiffrement &&
+                    alertes.indexOf(a.id) === -1 &&
+                    a.id !== exp.id &&
+                    a.id !== APP.agent.id,
+            )
+            .map((a) => ({ agent_id: a.id, pk: deB64(a.cle_chiffrement) }));
+        const lecteurs = obligatoires.concat(admins);
+
+        const cle = sodium.crypto_secretbox_keygen();
+        const nonce = sodium.randombytes_buf(
+            sodium.crypto_secretbox_NONCEBYTES,
+        );
+        const chiffre = sodium.crypto_secretbox_easy(
+            enOctets(
+                JSON.stringify({ t: message, d: new Date().toISOString() }),
+            ),
+            nonce,
+            cle,
+        );
+        const cles = lecteurs.map((l) => ({
+            agent_id: l.agent_id,
+            cle: b64(sodium.crypto_box_seal(cle, l.pk)),
+        }));
+        sodium.memzero(cle);
+
+        const nonceB64 = b64(nonce);
+        const contenuB64 = b64(chiffre);
+        const signature = b64(
+            sodium.crypto_sign_detached(
+                aSignerSignalement(
+                    d.id,
+                    nature,
+                    d.brut.signature,
+                    nonceB64,
+                    contenuB64,
+                ),
+                k.signSk,
+            ),
+        );
+
+        return api.signalerDonnees(d.id, {
+            nature: nature,
+            contenu_chiffre: contenuB64,
+            nonce: nonceB64,
+            signature: signature,
+            cles: cles,
+        });
+    }
+
+    /** L'État émetteur clôture la recherche (décision signée, note chiffrée avec la clé de l'échange). */
+    async function cloturerDonnees(d, motif, noteTexte) {
+        await ready;
+        const k = Trousseau.cles();
+
+        if (TYPES_RECHERCHE.indexOf(d.type) === -1)
+            throw new Error("Ce type d'échange ne se clôture pas.");
+        if (MOTIFS_CLOTURE.indexOf(motif) === -1)
+            throw new Error("Motif de clôture inconnu.");
+        if (d.cloture) throw new Error("Déjà clôturé.");
+        if (d.erreur) throw new Error(d.erreur);
+        if (d.signatureValide !== true)
+            throw new Error(
+                "Signature de l'échange non vérifiée : clôture impossible.",
+            );
+
+        let noteNonce = null;
+        let noteChiffre = null;
+        const note = String(noteTexte || "").trim();
+        if (note) {
+            if (note.length > 2000)
+                throw new Error("Note trop longue (2000 caractères maximum).");
+            const cle = sodium.crypto_box_seal_open(
+                deB64(d.brut.ma_cle),
+                k.boxPk,
+                k.boxSk,
+            );
+            const nonce = sodium.randombytes_buf(
+                sodium.crypto_secretbox_NONCEBYTES,
+            );
+            noteChiffre = b64(
+                sodium.crypto_secretbox_easy(enOctets(note), nonce, cle),
+            );
+            noteNonce = b64(nonce);
+            sodium.memzero(cle);
+        }
+
+        const signature = b64(
+            sodium.crypto_sign_detached(
+                aSignerCloture(
+                    d.id,
+                    motif,
+                    d.brut.signature,
+                    noteNonce,
+                    noteChiffre,
+                ),
+                k.signSk,
+            ),
+        );
+
+        return api.cloturerDonnees(d.id, {
+            motif: motif,
+            signature: signature,
+            note_chiffree: noteChiffre,
+            note_nonce: noteNonce,
+        });
+    }
+
     /**
      * Reprend les libérations interrompues (navigateur fermé trop tôt) pour les échanges dont je suis
      * l'expéditeur ou un administrateur approbateur. `dejaEssayes` évite de réessayer en boucle.
@@ -2319,6 +2601,10 @@
             ouvrirMandat: ouvrirMandatDonnee,
             preparerMandat: preparerMandat,
             mandatMaxOctets: MAX_MANDAT_OCTETS,
+
+            signaler: signalerDonnees,
+            cloturer: cloturerDonnees,
+            typesRecherche: TYPES_RECHERCHE,
         },
         documents: {
             deposer: deposer,
@@ -2333,5 +2619,13 @@
         },
         empreinte: empreinte,
         publierCleSiNecessaire: publierCleSiNecessaire,
+
+        signaler: signalerDonnees,
+        cloturer: cloturerDonnees,
+        typesRecherche: TYPES_RECHERCHE,
+
+        signaler: signalerDonnees,
+        cloturer: cloturerDonnees,
+        typesRecherche: TYPES_RECHERCHE,
     };
 })(window);

@@ -103,6 +103,13 @@
                                 <input type="date" id="don-f-au" class="form-control form-control-sm"
                                     aria-label="Au">
                             </div>
+                            <div class="col-6 col-md-3">
+                                <select id="don-f-cloture" class="form-select form-select-sm" aria-label="Clôture">
+                                    <option value="actifs">Non clôturés</option>
+                                    <option value="clos">Clôturés</option>
+                                    <option value="tous">Tous</option>
+                                </select>
+                            </div>
                             <div class="col-12 small text-muted" id="don-q-compteur" aria-live="polite"></div>
                         </div>
 
@@ -152,23 +159,26 @@
                             </div>
 
                             <div id="don-detail-mandat-zone" class="mb-3 d-none">
-    <div class="d-flex flex-wrap gap-2 align-items-center">
-        <button type="button" id="btn-mandat-afficher" class="btn btn-sm btn-info">
-            <i class="fas fa-eye me-1"></i> Afficher le mandat
-        </button>
-        <button type="button" id="btn-mandat-telecharger" class="btn btn-sm btn-outline-info">
-            <i class="fas fa-download me-1"></i> Télécharger
-        </button>
-        <span id="don-detail-mandat-nom" class="small text-muted"></span>
-    </div>
-    <div id="don-detail-mandat-etat" class="small text-warning mt-1"></div>
-</div>
+                                <div class="d-flex flex-wrap gap-2 align-items-center">
+                                    <button type="button" id="btn-mandat-afficher" class="btn btn-sm btn-info">
+                                        <i class="fas fa-eye me-1"></i> Afficher le mandat
+                                    </button>
+                                    <button type="button" id="btn-mandat-telecharger"
+                                        class="btn btn-sm btn-outline-info">
+                                        <i class="fas fa-download me-1"></i> Télécharger
+                                    </button>
+                                    <span id="don-detail-mandat-nom" class="small text-muted"></span>
+                                </div>
+                                <div id="don-detail-mandat-etat" class="small text-warning mt-1"></div>
+                            </div>
 
                             <div id="don-detail-badges" class="d-flex flex-wrap gap-2 mb-2"></div>
                             <h5 id="don-detail-objet" class="sed-fiche-titre"></h5>
                             <div id="don-detail-meta" class="small text-muted mb-3"></div>
 
                             <dl id="don-detail-champs" class="sed-champs"></dl>
+                            <div id="don-detail-signalements" class="sed-validation border rounded p-2 mb-3 d-none">
+                            </div>
 
                             {{-- Validation interétatique : décisions signées, approbation / refus, relance, annulation --}}
                             <div id="don-detail-validation" class="sed-validation border rounded p-2 mb-3 d-none">

@@ -39,12 +39,19 @@ class EchangeDonnees extends Model
         'vehicule',
     ];
 
-        /**
+    /**
      * Types pouvant recevoir un scan de mandat chiffré.
      */
     public const TYPES_AVEC_MANDAT = [
         'personne',
     ];
+
+    /** Types « recherchés » : signalement et clôture possibles. */
+    public const TYPES_RECHERCHE = ['personne', 'vehicule'];
+
+    public const NATURES_SIGNALEMENT = ['information', 'retrouve'];
+
+    public const MOTIFS_CLOTURE = ['retrouve', 'sans_objet'];
 
     /**
      * États possibles du processus de validation.
@@ -85,7 +92,6 @@ class EchangeDonnees extends Model
         'mandat_hash',
         'mandat_taille',
 
-
         // Validation interétatique
         'etat_emetteur_id',
         'validation',
@@ -93,6 +99,14 @@ class EchangeDonnees extends Model
         'valide_le',
         'libere_le',
         'libere_par',
+
+        // Clôture (signalement « recherché »)
+        'cloture_le',
+        'cloture_par',
+        'cloture_motif',
+        'cloture_note_chiffree',
+        'cloture_note_nonce',
+        'cloture_signature',
     ];
 
     /**
@@ -101,21 +115,21 @@ class EchangeDonnees extends Model
      */
     protected $hidden = ['photo_chemin', 'mandat_chemin'];
 
-
     /**
      * Conversions automatiques.
      */
-    protected function casts(): array
-    {
-        return [
-            'niveau'       => 'integer',
-            'photo_taille' => 'integer',
-            'expire_le'    => 'datetime',
-            'valide_le'    => 'datetime',
-            'libere_le'    => 'datetime',
-            'mandat_taille' => 'integer',
-        ];
-    }
+        /**
+     * Conversions automatiques (propriété : compatible Laravel 10).
+     */
+    protected $casts = [
+        'niveau'        => 'integer',
+        'photo_taille'  => 'integer',
+        'mandat_taille' => 'integer',
+        'expire_le'     => 'datetime',
+        'valide_le'     => 'datetime',
+        'libere_le'     => 'datetime',
+        'cloture_le'    => 'datetime',
+    ];
 
     /**
      * Agent ayant créé l'échange.
@@ -147,6 +161,17 @@ class EchangeDonnees extends Model
         return $this->belongsTo(
             Agent::class,
             'libere_par'
+        );
+    }
+
+    /**
+     * Agent ayant clôturé l'échange.
+     */
+    public function cloturant(): BelongsTo
+    {
+        return $this->belongsTo(
+            Agent::class,
+            'cloture_par'
         );
     }
 
@@ -198,6 +223,24 @@ class EchangeDonnees extends Model
     }
 
     /**
+     * Vérifie si l'échange est clôturé.
+     */
+    public function estCloture(): bool
+    {
+        return $this->cloture_le !== null;
+    }
+
+    /**
+     * Vérifie si l'échange est un signalement « recherché » clôturable.
+     */
+    public function estCloturable(): bool
+    {
+        return $this->estLibere()
+            && in_array($this->type, self::TYPES_RECHERCHE, true)
+            && ! $this->estCloture();
+    }
+
+    /**
      * Expire les échanges dont le délai de validation est dépassé.
      *
      * Seuls les échanges en attente sont concernés.
@@ -213,4 +256,16 @@ class EchangeDonnees extends Model
                 'updated_at' => now(),
             ]);
     }
+
+    public function signalements(): HasMany
+    {
+        return $this->hasMany(SignalementEchange::class, 'echange_id');
+    }
+
+    public function cloturePar(): BelongsTo
+    {
+        return $this->belongsTo(Agent::class, 'cloture_par');
+    }
+
+
 }

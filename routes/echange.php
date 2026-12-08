@@ -6,6 +6,7 @@ use App\Http\Controllers\Echange\ConversationController;
 use App\Http\Controllers\Echange\DocumentController;
 use App\Http\Controllers\Echange\EchangeController;
 use App\Http\Controllers\Echange\EchangeDonneesController;
+use App\Http\Controllers\Echange\EchangeSignalementController;
 use App\Http\Controllers\Echange\MessageController;
 use App\Http\Controllers\Echange\NotificationController;
 use App\Http\Controllers\Echange\ValidationDocumentController;
@@ -59,6 +60,8 @@ Route::middleware('auth')->group(function () {
         Route::get('donnees/{echange}/photo', [EchangeDonneesController::class, 'photo'])->name('donnees.photo');
         Route::get('/donnees/{echange}/mandat', [EchangeDonneesController::class, 'mandat']);
         Route::post('donnees/{echange}/statut', [EchangeDonneesController::class, 'statut'])->name('donnees.statut');
+        Route::post('/donnees/{echange}/signalements', [EchangeSignalementController::class, 'store']);
+        Route::post('/donnees/{echange}/cloturer', [EchangeSignalementController::class, 'cloturer']);
 
         // Validation des envois vers un autre État (décision signée, transmission des clés, annulation)
         Route::post('donnees/{id}/validation', [ValidationEchangeController::class, 'decider'])->name('donnees.validation');

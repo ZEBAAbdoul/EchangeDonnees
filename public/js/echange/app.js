@@ -1111,16 +1111,7 @@
         docs.forEach(function (d) {
             // Approbations de l'État émetteur incomplètes ou invalides : le téléchargement est bloqué
             const incomplet = !!(d.verification && !d.verification.complet);
-            ["#btn-mandat-afficher", "#btn-mandat-telecharger"].forEach(
-                function (s) {
-                    const b = $(s);
-                    if (b)
-                        b.disabled =
-                            !d.a_mandat ||
-                            d.signatureValide !== true ||
-                            incomplet;
-                },
-            );
+
             const tr = el("tr", aValider(d) ? "sed-non-lu" : "");
 
             const tdNom = el("td");
@@ -1403,11 +1394,44 @@
         expiree: ["Expiré", "danger"],
         annulee: ["Annulé", "secondary"],
     };
+    const NATURES = {
+        information: ["Information", "warning text-dark"],
+        retrouve: ["Retrouvé", "danger"],
+    };
+    const MOTIFS_CLOTURE = {
+        retrouve: "Retrouvé / interpellé",
+        sans_objet: "Recherche sans objet",
+    };
+    const estRecherche = (d) => E.donnees.typesRecherche.indexOf(d.type) !== -1;
+
+    /** L'agent est-il du côté de l'État émetteur (expéditeur ou administrateur de son État) ? */
+    function estCoteEmetteur(d) {
+        if (d.sens === "envoye") return true;
+        const moi = E.confiance.agent(APP.agent.id);
+        const exp = E.confiance.agent(d.expediteur && d.expediteur.id);
+        return !!(moi && exp && moi.est_admin && moi.etat === exp.etat);
+    }
+
+    /** Fonctionne sur les données brutes comme sur les données déchiffrées (seule la nature compte). */
+    const retrouveSignale = (d) =>
+        d.sens === "envoye" &&
+        !d.cloture &&
+        (d.signalements || []).some((s) => s.nature === "retrouve");
+
+    function badgeCloture(d) {
+        return el(
+            "span",
+            "badge bg-secondary ms-1",
+            "Clôturé : " +
+                (d.cloture.motif === "retrouve" ? "retrouvé" : "sans objet"),
+        );
+    }
     const DECISIONS = {
         en_attente: "en attente",
         approuve: "a approuvé",
         refuse: "a refusé",
     };
+
     const DELAI_VALIDATION_JOURS = 7; // même valeur que ValidationEchange::DELAI_JOURS côté serveur
     const essaisLiberation = new Set(); // échanges dont la transmission a déjà été tentée dans cette session
     const aValider = (d) =>
@@ -1565,6 +1589,8 @@
             const n = $(sel);
             if (n) n.value = "";
         });
+                const clo = $("#don-f-cloture");
+        if (clo) clo.value = "actifs";
         const c = $("#don-q-compteur");
         if (c) c.textContent = "";
     }
@@ -1594,7 +1620,8 @@
             brut.filter(
                 (d) =>
                     (d.sens === "recu" && d.statut === "nouveau") ||
-                    aValider(d),
+                    aValider(d) ||
+                    retrouveSignale(d),
             ).length,
         );
     }
@@ -1660,7 +1687,9 @@
             pastilleV.textContent = String(nbValider);
             pastilleV.classList.toggle("d-none", !nbValider);
         }
-        appliquerBadgeDonnees(nonLus + nbValider); // le menu reflète toujours la liste affichée
+        appliquerBadgeDonnees(
+            nonLus + nbValider + donnees.filter(retrouveSignale).length,
+        );
 
         $("#don-col-partie").textContent = sensDon === "envoye" ? "À" : "De";
         $("#don-sens-recus").classList.toggle("active", sensDon === "recu");
@@ -1685,6 +1714,11 @@
                 return false;
             if (fType && d.type !== fType) return false;
             if (fStatut && d.statut !== fStatut) return false;
+            const fClo = $("#don-f-cloture")
+                ? $("#don-f-cloture").value
+                : "tous";
+            if (fClo === "actifs" && d.cloture) return false;
+            if (fClo === "clos" && !d.cloture) return false;
             const m = correspond(d, f);
             if (m === null) return false;
             trouvailles.set(d.id, m);
@@ -1809,6 +1843,23 @@
                 const bval = badgeValidation(d);
                 if (bval) tdSt.appendChild(bval);
             }
+            if (d.cloture) tdSt.appendChild(badgeCloture(d));
+            if (retrouveSignale(d))
+                tdSt.appendChild(
+                    el("span", "badge bg-danger ms-1", "Retrouvé signalé"),
+                );
+            else if (
+                d.sens === "envoye" &&
+                !d.cloture &&
+                (d.signalements || []).length
+            )
+                tdSt.appendChild(
+                    el(
+                        "span",
+                        "badge bg-warning text-dark ms-1",
+                        d.signalements.length + " info(s)",
+                    ),
+                );
             if (d.signatureValide === false) {
                 const alerte = el(
                     "i",
@@ -1970,19 +2021,27 @@
         zone.classList.toggle("d-none", !visible);
         if (!visible) return;
 
+        const incomplet = !!(d.verification && !d.verification.complet);
+
         $("#don-detail-mandat-nom").textContent =
             d.mandat && d.mandat.nom
                 ? d.mandat.nom + " (" + formatTaille(d.mandat.taille) + ")"
                 : "";
+
         $("#don-detail-mandat-etat").textContent = d.mandat_manquant
             ? "Le mandat joint par l'expéditeur n'est plus disponible sur le serveur."
             : d.signatureValide !== true
               ? "Signature non vérifiée : le mandat ne peut pas être ouvert."
-              : "";
+              : incomplet
+                ? "Approbations de l'État émetteur incomplètes ou invalides : mandat bloqué."
+                : "";
+
         ["#btn-mandat-afficher", "#btn-mandat-telecharger"].forEach(
             function (s) {
                 const b = $(s);
-                if (b) b.disabled = !d.a_mandat || d.signatureValide !== true;
+                if (b)
+                    b.disabled =
+                        !d.a_mandat || d.signatureValide !== true || incomplet;
             },
         );
     }
@@ -2012,6 +2071,11 @@
         if (zv) {
             zv.textContent = "";
             zv.classList.add("d-none");
+        }
+        const zs = $("#don-detail-signalements");
+        if (zs) {
+            zs.textContent = "";
+            zs.classList.add("d-none");
         }
     }
 
@@ -2367,6 +2431,208 @@
         }
     }
 
+    function rendreSignalements(d) {
+        const zone = $("#don-detail-signalements");
+        if (!zone) return;
+        zone.textContent = "";
+
+        const clos = !!d.cloture;
+        const peutSignaler =
+            d.sens === "recu" &&
+            d.statut !== "attente" &&
+            !clos &&
+            d.signatureValide === true;
+        const peutCloturer =
+            estCoteEmetteur(d) &&
+            !clos &&
+            d.signatureValide === true &&
+            (d.validation === "non_requise" || d.validation === "liberee");
+
+        if (
+            d.erreur ||
+            !estRecherche(d) ||
+            !(clos || d.signalements.length || peutSignaler || peutCloturer)
+        ) {
+            zone.classList.add("d-none");
+            return;
+        }
+        zone.classList.remove("d-none");
+        zone.appendChild(el("div", "fw-bold mb-2", "Suivi de la recherche"));
+
+        // Clôture : la fiche n'est plus d'actualité
+        if (clos) {
+            const c = d.cloture;
+            const al = alerteDon(
+                c.motif === "retrouve" ? "success" : "secondary",
+                "Recherche clôturée par " +
+                    c.par.nom +
+                    " le " +
+                    new Date(c.le).toLocaleString("fr-FR") +
+                    " (" +
+                    (MOTIFS_CLOTURE[c.motif] || c.motif) +
+                    "). Cette fiche n'est plus d'actualité : " +
+                    "ne plus agir sur cette base.",
+            );
+            al.appendChild(
+                c.signatureOk === true
+                    ? el(
+                          "div",
+                          "text-success",
+                          "✓ clôture signée par l'État émetteur",
+                      )
+                    : el(
+                          "div",
+                          "text-danger fw-bold",
+                          "✗ signature de la clôture NON valide",
+                      ),
+            );
+            if (c.note) al.appendChild(el("div", "mt-1", "Note : " + c.note));
+            zone.appendChild(al);
+        }
+
+        // Signalements reçus (visibles de l'État émetteur et de leur auteur)
+        if (d.signalements.length) {
+            const ul = el("ul", "list-unstyled small mb-2");
+            d.signalements.forEach(function (s) {
+                const li = el("li", "mb-2");
+                const n = NATURES[s.nature] || [s.nature, "secondary"];
+                li.appendChild(el("span", "badge bg-" + n[1] + " me-2", n[0]));
+                li.appendChild(
+                    document.createTextNode(
+                        s.agent.nom +
+                            (s.date
+                                ? " · " +
+                                  new Date(s.date).toLocaleString("fr-FR")
+                                : "") +
+                            " ",
+                    ),
+                );
+                if (s.signatureOk === false)
+                    li.appendChild(
+                        el(
+                            "span",
+                            "text-danger fw-bold",
+                            "✗ signature NON valide",
+                        ),
+                    );
+                else if (s.signatureOk === true)
+                    li.appendChild(el("span", "text-success", "✓"));
+                li.appendChild(
+                    el(
+                        "div",
+                        s.erreur ? "fst-italic text-muted" : "",
+                        s.erreur || s.texte,
+                    ),
+                );
+                ul.appendChild(li);
+            });
+            zone.appendChild(ul);
+        }
+
+        // Destinataire : signaler
+        if (peutSignaler) {
+            let nature = null;
+            const actions = el("div", "d-flex flex-wrap gap-2");
+            const form = el("div", "w-100 mt-2 d-none");
+            const texte = el("textarea", "form-control form-control-sm mb-2");
+            texte.rows = 3;
+            texte.maxLength = 2000;
+            const bEnv = boutonDon(
+                "Envoyer le signalement",
+                "btn-primary",
+                "fa-paper-plane",
+            );
+            form.append(texte, bEnv);
+
+            [
+                [
+                    "information",
+                    "J'ai des informations",
+                    "btn-outline-warning",
+                    "fa-circle-info",
+                    "Ce que vous savez : lieu, date, circonstances, source…",
+                ],
+                [
+                    "retrouve",
+                    "Signaler : retrouvé",
+                    "btn-danger",
+                    "fa-location-dot",
+                    "Où, quand et dans quelles circonstances la personne / le véhicule a été retrouvé…",
+                ],
+            ].forEach(function (a) {
+                const b = boutonDon(a[1], a[2], a[3]);
+                b.addEventListener("click", function () {
+                    nature = a[0];
+                    texte.placeholder = a[4];
+                    form.classList.remove("d-none");
+                    texte.focus();
+                });
+                actions.appendChild(b);
+            });
+
+            bEnv.addEventListener("click", function (ev) {
+                if (!nature) return;
+                if (
+                    !confirm(
+                        "Envoyer ce signalement à l'État émetteur ? Il est chiffré : seuls l'expéditeur et " +
+                            "les administrateurs de son État pourront le lire.",
+                    )
+                )
+                    return;
+                agir(ev.currentTarget, async function () {
+                    await E.donnees.signaler(d, nature, texte.value);
+                    toast("Signalement transmis à l'État émetteur.", "success");
+                    await chargerDonnees(true);
+                });
+            });
+            zone.append(actions, form);
+        }
+
+        // État émetteur : clôturer
+        if (peutCloturer) {
+            const bOuvrir = boutonDon(
+                "Clôturer la recherche…",
+                "btn-outline-danger",
+                "fa-lock",
+            );
+            const form = el("div", "mt-2 d-none");
+            const sel = el("select", "form-select form-select-sm mb-2");
+            Object.keys(MOTIFS_CLOTURE).forEach(function (m) {
+                sel.appendChild(el("option", "", MOTIFS_CLOTURE[m])).value = m;
+            });
+            const note = el("textarea", "form-control form-control-sm mb-2");
+            note.rows = 2;
+            note.maxLength = 2000;
+            note.placeholder =
+                "Note pour les destinataires (facultatif, chiffrée)";
+            const bConf = boutonDon(
+                "Confirmer la clôture",
+                "btn-danger",
+                "fa-lock",
+            );
+            form.append(sel, note, bConf);
+
+            bOuvrir.addEventListener("click", () =>
+                form.classList.toggle("d-none"),
+            );
+            bConf.addEventListener("click", function (ev) {
+                if (
+                    !confirm(
+                        "Clôturer cette recherche ? Tous les destinataires seront informés qu'elle n'est plus " +
+                            "d'actualité. Cette action est définitive.",
+                    )
+                )
+                    return;
+                agir(ev.currentTarget, async function () {
+                    await E.donnees.cloturer(d, sel.value, note.value);
+                    toast("Recherche clôturée.", "success");
+                    await chargerDonnees(true);
+                });
+            });
+            zone.append(bOuvrir, form);
+        }
+    }
+
     function rendreDetailDonnee(d) {
         $("#don-detail-contenu").dataset.type = d.type; // titre et champs prennent la couleur du type
         $("#don-detail-vide").classList.add("d-none");
@@ -2395,6 +2661,7 @@
             ),
         );
         badges.appendChild(badgeStatut(d.statut));
+        if (d.cloture) badges.appendChild(badgeCloture(d));
 
         $("#don-detail-objet").textContent = d.erreur
             ? "Échange illisible"
@@ -2456,6 +2723,7 @@
 
         // Validation interétatique (décisions, approbation, relance, annulation)
         rendreValidation(d);
+        rendreSignalements(d);
 
         // Actions du destinataire
         const actions = $("#don-detail-actions");
@@ -2559,17 +2827,16 @@
             }
 
             const empreinte = liste
-                .map(
-                    (d) =>
-                        d.id +
-                        ":" +
-                        d.statut +
-                        ":" +
-                        d.validation +
-                        ":" +
-                        (d.validations || []).map((v) => v.decision).join("") +
-                        ":" +
-                        (d.destinataires || []).map((x) => x.statut).join(""),
+                .map((d) =>
+                    [
+                        d.id,
+                        d.statut,
+                        d.validation,
+                        (d.validations || []).map((v) => v.decision).join(","),
+                        (d.destinataires || []).map((x) => x.statut).join(","),
+                        (d.signalements || []).length,
+                        d.cloture ? d.cloture.le : "",
+                    ].join(":"),
                 )
                 .join("|");
             if (!forcer && empreinte === empreinteDon) return;
@@ -2763,6 +3030,10 @@
         $("#don-filtre-type").addEventListener("change", rendreListeDonnees);
         $("#don-filtre-statut").addEventListener("change", rendreListeDonnees);
 
+        const filtreCloture = $("#don-f-cloture");
+        if (filtreCloture)
+            filtreCloture.addEventListener("change", rendreListeDonnees);
+
         // Recherche : effectuée dans le navigateur sur les échanges déchiffrés (jamais envoyée au serveur)
         const champRecherche = $("#don-q");
         if (champRecherche) {
@@ -2944,6 +3215,8 @@
         "admin.organisme.cree": "Organisme créé",
         "admin.organisme.modifie": "Organisme modifié",
         "admin.organisme.supprime": "Organisme supprimé",
+        "donnees.signalement": "Signalement sur une recherche",
+        "donnees.cloture": "Recherche clôturée",
     };
 
     let admAgents = [];

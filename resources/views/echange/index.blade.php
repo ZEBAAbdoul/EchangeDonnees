@@ -285,6 +285,8 @@
             onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
         <script src="{{ asset('js/echange/echange.js') }}"
             onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
+        <script src="{{ asset('js/echange/suivi-recherche.js') }}"
+            onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
         <script src="{{ asset('js/echange/echange-documents.js') }}"></script>
 
         <script src="{{ asset('js/echange/app.js') }}" onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))">

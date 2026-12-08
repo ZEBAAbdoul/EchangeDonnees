@@ -44,6 +44,7 @@ class EchangeDonneesController extends Controller
     ];
 
     /** Échanges envoyés, reçus ou à valider par l'agent connecté (200 derniers). */
+    /** Échanges envoyés, reçus ou à valider par l'agent connecté (200 derniers). */
     public function index(Request $request): JsonResponse
     {
         $agent = $this->agentCourant($request);
@@ -52,7 +53,13 @@ class EchangeDonneesController extends Controller
         $echanges = EchangeDonnees::query()
             // « attente » : destinataire d'un autre État, sans clé tant que l'échange n'est pas libéré → rien à voir
             ->whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id)->where('statut', '!=', 'attente'))
-            ->with(['expediteur:id,nom', 'destinataires.agent:id,nom', 'validations.valideur:id,nom'])
+            ->with([
+                'expediteur:id,nom',
+                'destinataires.agent:id,nom',
+                'validations.valideur:id,nom',
+                'signalements.agent:id,nom',
+                'cloturePar:id,nom',
+            ])
             ->orderByDesc('created_at')
             ->limit(200)
             ->get()
@@ -72,6 +79,7 @@ class EchangeDonneesController extends Controller
                     'statut'           => $mien?->statut,
                     'validation'       => $e->validation,
                     'expire_le'        => $e->expire_le,
+                    'etat_emetteur_id' => $e->etat_emetteur_id,
                     'ma_validation'    => $maVal?->decision,
                     'contenu_chiffre'  => $e->contenu_chiffre,
                     'nonce'            => $e->nonce,
@@ -87,6 +95,7 @@ class EchangeDonneesController extends Controller
                     'mandat_taille'    => $e->mandat_taille,
                     'created_at'       => $e->created_at,
                     'nb_destinataires' => $autres->count(),
+
                     // L'expéditeur et les valideurs suivent l'avancement ; un destinataire ne voit pas les autres
                     'destinataires'    => ($envoye || $maVal)
                         ? $autres->map(fn($d) => [
@@ -96,6 +105,7 @@ class EchangeDonneesController extends Controller
                             'traite_le' => $d->traite_le,
                         ])->values()
                         : [],
+
                     // Décisions signées : chaque destinataire peut ainsi vérifier lui-même les approbations
                     'validations'      => $e->validations->map(fn($v) => [
                         'agent'         => ['id' => $v->valideur_id, 'nom' => $v->valideur?->nom],
@@ -105,6 +115,29 @@ class EchangeDonneesController extends Controller
                         'motif_nonce'   => $v->motif_nonce,
                         'decide_le'     => $v->decide_le,
                     ])->values(),
+
+                    'cloture'          => $e->cloture_le ? [
+                        'par'           => ['id' => $e->cloture_par, 'nom' => $e->cloturePar?->nom],
+                        'motif'         => $e->cloture_motif,
+                        'le'            => $e->cloture_le,
+                        'signature'     => $e->cloture_signature,
+                        'note_chiffree' => $e->cloture_note_chiffree,
+                        'note_nonce'    => $e->cloture_note_nonce,
+                    ] : null,
+
+                    // Chacun ne reçoit que les signalements dont il détient l'enveloppe (auteur, expéditeur, admins émetteurs)
+                    'signalements'     => $e->signalements
+                        ->filter(fn($s) => isset($s->cles[$agent->id]))
+                        ->map(fn($s) => [
+                            'id'              => $s->id,
+                            'agent'           => ['id' => $s->agent_id, 'nom' => $s->agent?->nom],
+                            'nature'          => $s->nature,
+                            'contenu_chiffre' => $s->contenu_chiffre,
+                            'nonce'           => $s->nonce,
+                            'signature'       => $s->signature,
+                            'ma_cle'          => $s->cles[$agent->id],
+                            'created_at'      => $s->created_at,
+                        ])->values(),
                 ];
             });
 
@@ -325,6 +358,11 @@ class EchangeDonneesController extends Controller
             403,
             "Vous n'êtes pas destinataire de cet échange."
         );
+        abort_if(
+            $echange->estCloture() && $echange->expediteur_id !== $agent->id,
+            410,
+            'Recherche clôturée : la pièce jointe n\'est plus diffusée.'
+        );
         abort_unless(
             $echange->photo_chemin && Storage::disk(self::DISQUE)->exists($echange->photo_chemin),
             404,
@@ -348,6 +386,11 @@ class EchangeDonneesController extends Controller
             $echange->destinataires()->where('agent_id', $agent->id)->where('statut', '!=', 'attente')->exists(),
             403,
             "Vous n'êtes pas destinataire de cet échange."
+        );
+        abort_if(
+            $echange->estCloture() && $echange->expediteur_id !== $agent->id,
+            410,
+            'Recherche clôturée : la pièce jointe n\'est plus diffusée.'
         );
         abort_unless(
             $echange->mandat_chemin && Storage::disk(self::DISQUE)->exists($echange->mandat_chemin),
