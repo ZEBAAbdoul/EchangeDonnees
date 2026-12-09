@@ -26,6 +26,25 @@
     };
     const PRIORITES = { normale: "Normale", haute: "Haute", urgente: "Urgente" };
 
+    const URL_LOGO = APP.logoUrl || "/storage/logos/aes-logo.png";
+    let logoCache; // undefined = pas encore essayé, null = indisponible
+
+    /** Charge le logo une seule fois (PNG ou JPEG). Renvoie { octets, format } ou null. */
+    async function chargerLogo() {
+        if (logoCache !== undefined) return logoCache;
+        try {
+            const rep = await fetch(URL_LOGO, { credentials: "same-origin" });
+            if (!rep.ok) throw new Error("HTTP " + rep.status);
+            const o = new Uint8Array(await rep.arrayBuffer());
+            const png = o.length > 8 && o[0] === 0x89 && o[1] === 0x50 && o[2] === 0x4e && o[3] === 0x47;
+            const jpeg = o.length > 3 && o[0] === 0xff && o[1] === 0xd8 && o[2] === 0xff;
+            logoCache = png || jpeg ? { octets: o, format: png ? "PNG" : "JPEG" } : null;
+        } catch (e) {
+            logoCache = null;
+        }
+        return logoCache;
+    }
+
     /** Texte compatible avec Helvetica (Latin-1) : les autres caractères deviennent « ? ». */
     function propre(t) {
         return String(t === null || t === undefined ? "" : t)
@@ -62,11 +81,11 @@
     /** Raison pour laquelle l'export est interdit, ou null s'il est permis. */
     function motifRefus(d) {
         if (!d || d.erreur) return "Échange illisible.";
-                if (d.sens !== "recu")
+        if (d.sens !== "recu")
             return "Seul un destinataire peut exporter cet échange (pas l'émetteur).";
         if (Number(d.niveau) > NIVEAU_MAX_EXPORT)
             return "Les échanges classés Secret ne s'exportent pas.";
-                if (d.validation !== "non_requise" && d.validation !== "liberee")
+        if (d.validation !== "non_requise" && d.validation !== "liberee")
             return "Cet échange n'est pas encore transmis : export impossible.";
         if (d.signatureValide !== true) return "Signature de l'expéditeur non vérifiée.";
         if (d.verification && !d.verification.complet)
@@ -96,6 +115,8 @@
             }
         }
 
+        let logo = await chargerLogo();
+
         const { jsPDF } = global.jspdf;
         const doc = new jsPDF({ unit: "mm", format: "a4" });
         const L = 15, R = 195, W = R - L, BAS = 280;
@@ -113,6 +134,31 @@
         let photoBas = 0;
         let photoLarg = 0;
 
+        // Grand logo (première page) et petit logo (pages suivantes)
+        let logoW = 0, logoH = 0, logoPW = 0, logoPH = 0;
+        if (logo) {
+            try {
+                const p = doc.getImageProperties(logo.octets);
+                logoH = 24;
+                logoW = (logoH * p.width) / p.height;
+                if (logoW > 48) {
+                    logoW = 48;
+                    logoH = (logoW * p.height) / p.width;
+                }
+                logoPH = 10;
+                logoPW = (logoPH * p.width) / p.height;
+                if (logoPW > 26) {
+                    logoPW = 26;
+                    logoPH = (logoPW * p.height) / p.width;
+                }
+            } catch (e) {
+                logo = null;
+            }
+        }
+        const teteH = logo ? logoH : 14;
+        const debut = 17 + teteH + 12; // début du contenu, première page
+        const debutSuite = logo ? 15 + logoPH + 8 : 20; // début du contenu, pages suivantes
+
         const STYLES = {
             type: ["bold", 9, cTypeTexte],
             titre: ["bold", 17, [20, 24, 32]],
@@ -127,7 +173,7 @@
             doc.setTextColor(s[2][0], s[2][1], s[2][2]);
         }
 
-        function decorerPage() {
+        function decorerPage(premiere) {
             doc.setFillColor(fond[0], fond[1], fond[2]);
             doc.rect(0, 0, 210, 11, "F");
             doc.setTextColor(texteNiv[0], texteNiv[1], texteNiv[2]);
@@ -148,12 +194,40 @@
             const a = Math.PI / 4;
             doc.setTextColor(234, 237, 241);
             doc.text(filigrane, 105 - (w / 2) * Math.cos(a), 155 + (w / 2) * Math.sin(a), { angle: 45 });
+
+            if (premiere) {
+                // En-tête : grand logo, nom du système, filet de la couleur du type
+                const x = logo ? L + logoW + 7 : L;
+                if (logo) doc.addImage(logo.octets, logo.format, L, 17, logoW, logoH);
+                const milieu = 17 + teteH / 2;
+                doc.setFont("helvetica", "bold");
+                doc.setFontSize(13);
+                doc.setTextColor(20, 24, 32);
+                doc.text(propre("SYSTÈME D'ÉCHANGE D'INFORMATIONS"), x, milieu - 1);
+                doc.setFont("helvetica", "normal");
+                doc.setFontSize(9);
+                doc.setTextColor(90, 100, 115);
+                doc.text(propre("Fiche d'échange sécurisé"), x, milieu + 5);
+                doc.setDrawColor(cType[0], cType[1], cType[2]);
+                doc.setLineWidth(0.8);
+                doc.line(L, 17 + teteH + 4, R, 17 + teteH + 4);
+            } else {
+                // Pages suivantes : petit logo à gauche, référence à droite
+                if (logo) doc.addImage(logo.octets, logo.format, L, 15, logoPW, logoPH);
+                doc.setFont("helvetica", "normal");
+                doc.setFontSize(8);
+                doc.setTextColor(90, 100, 115);
+                doc.text(propre("Réf. " + ref), R, 15 + (logo ? logoPH : 5) / 2 + 1, { align: "right" });
+                doc.setDrawColor(200, 205, 212);
+                doc.setLineWidth(0.3);
+                doc.line(L, debutSuite - 4, R, debutSuite - 4);
+            }
         }
 
         function nouvellePage() {
             doc.addPage();
-            decorerPage();
-            y = 20;
+            decorerPage(false);
+            y = debutSuite;
         }
 
         function ecrire(lignes, x, pas, nomStyle) {
@@ -169,7 +243,8 @@
 
         const larg = () => W - (y < photoBas ? photoLarg : 0);
 
-        decorerPage();
+        decorerPage(true);
+        y = debut;
 
         // Photo en haut à droite : le texte s'adapte à sa largeur tant qu'il est à sa hauteur
         if (photo) {
@@ -191,11 +266,11 @@
                     h = 56;
                     w = (h * pw) / ph;
                 }
-                doc.addImage(photo, "JPEG", R - w, 20, w, h);
+                doc.addImage(photo, "JPEG", R - w, debut, w, h);
                 doc.setDrawColor(cType[0], cType[1], cType[2]);
                 doc.setLineWidth(0.5);
-                doc.rect(R - w, 20, w, h);
-                photoBas = 20 + h + 4;
+                doc.rect(R - w, debut, w, h);
+                photoBas = debut + h + 4;
                 photoLarg = w + 5;
             } catch (e) {
                 photoBas = 0;
@@ -248,7 +323,7 @@
         y += 2;
         if (y + 14 > BAS) nouvellePage();
         style("meta");
-        const notes = ["Contenu authentifié : signature de l'expéditeur vérifiée dans le SEI au moment de l'export."];
+        const notes = ["Contenu authentifié : signature de l'expéditeur vérifiée dans le SED au moment de l'export."];
         if (d.a_mandat) notes.push("Le scan du mandat joint n'est pas inclus dans cet export.");
         notes.forEach((n) => ecrire(doc.splitTextToSize(propre(n), W), L, 4.4, "meta"));
 
