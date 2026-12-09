@@ -248,7 +248,7 @@
         y += 2;
         if (y + 14 > BAS) nouvellePage();
         style("meta");
-        const notes = ["Contenu authentifié : signature de l'expéditeur vérifiée dans le SED au moment de l'export."];
+        const notes = ["Contenu authentifié : signature de l'expéditeur vérifiée dans le SEI au moment de l'export."];
         if (d.a_mandat) notes.push("Le scan du mandat joint n'est pas inclus dans cet export.");
         notes.forEach((n) => ecrire(doc.splitTextToSize(propre(n), W), L, 4.4, "meta"));
 
