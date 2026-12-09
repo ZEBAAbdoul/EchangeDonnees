@@ -22,6 +22,7 @@ use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use App\Support\Echange\CompteursNotifications;
+use Illuminate\Database\Eloquent\Builder;
 
 class ProfileController extends Controller
 {
@@ -51,6 +52,7 @@ class ProfileController extends Controller
         $repartitions = ['priorite' => [], 'niveau' => []];
 
         if ($agentActif) {
+            rescue(fn() => EchangeDonnees::expirerEchus());
             $stats = rescue(fn() => $this->statistiquesAgent($agent), [], false);
             $graphique = rescue(fn() => $this->graphiqueActivite($agent), $this->graphiqueVide(), false);
             $fileTraitement = rescue(fn() => $this->fileTraitement($agent), collect(), false);
@@ -70,6 +72,8 @@ class ProfileController extends Controller
             }
         }
 
+
+
         return view('dashboard', compact(
             'user',
             'agent',
@@ -83,35 +87,39 @@ class ProfileController extends Controller
 
 
     /** Échanges reçus en attente de traitement, les plus urgents puis les plus anciens d'abord (8 au plus). */
+        /** Échanges reçus à traiter, hors recherches clôturées. */
+    private function aTraiter(Agent $agent): Builder
+    {
+        return EchangeDonnees::query()
+            ->whereNull('cloture_le')
+            ->whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id)->whereIn('statut', ['nouveau', 'lu']));
+    }
+
+    /** Les plus urgents puis les plus anciens d'abord (8 au plus). */
     private function fileTraitement(Agent $agent): Collection
     {
         $rang = ['urgente' => 0, 'haute' => 1, 'normale' => 2];
 
-        return EchangeDonnees::query()
-            ->whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id)->whereIn('statut', ['nouveau', 'lu']))
-            ->with([
-                'expediteur:id,nom',
-                'destinataires' => fn($q) => $q->where('agent_id', $agent->id),
-            ])
+        return $this->aTraiter($agent)
+            ->with('expediteur:id,nom')
             ->get()
             ->sortBy(fn($e) => [$rang[$e->priorite] ?? 3, $e->created_at?->timestamp ?? 0])
             ->take(8)
             ->values();
     }
 
-    /** Date de réception du plus ancien échange encore à traiter (ou null). */
+    /** Date du plus ancien échange encore à traiter (ou null). */
     private function plusAncien(Agent $agent): ?string
     {
-        return EchangeDonnees::query()
-            ->whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id)->whereIn('statut', ['nouveau', 'lu']))
-            ->min('created_at');
+        return $this->aTraiter($agent)->min('created_at');
     }
 
     /** Répartition des échanges reçus par priorité et par niveau de classification. */
     private function repartitions(Agent $agent): array
     {
-        $recus = fn() => EchangeDonnees::query()
-            ->whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id)->where('statut', '!=', 'emis'));
+                $recus = fn() => EchangeDonnees::query()
+            ->whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id)
+                ->whereIn('statut', ['nouveau', 'lu', 'traite', 'rejete']));
 
         return [
             'priorite' => $recus()->selectRaw('priorite, count(*) as n')->groupBy('priorite')->pluck('n', 'priorite')->all(),
@@ -125,7 +133,12 @@ class ProfileController extends Controller
         $conversations = $agent->conversations()->pluck('conversations.id');
         $messages = Message::whereIn('conversation_id', $conversations);
 
-        $recus = EchangeDonneesDestinataire::where('agent_id', $agent->id)->where('statut', '!=', 'emis');
+        $recus = EchangeDonneesDestinataire::where('agent_id', $agent->id)
+            ->whereIn('statut', ['nouveau', 'lu', 'traite', 'rejete']);
+
+        $ouverts = (clone $recus)->whereIn('statut', ['nouveau', 'lu'])
+            ->whereHas('echange', fn($q) => $q->whereNull('cloture_le'));
+
         $docsRecus = DocumentDestinataire::where('agent_id', $agent->id)
             ->whereHas('document', fn($q) => $q->where('expediteur_id', '!=', $agent->id));
 
@@ -136,12 +149,18 @@ class ProfileController extends Controller
                 ->where('created_at', '>=', now()->subDays(7))->count(),
 
             'donnees_recues'          => (clone $recus)->count(),
-            'donnees_nouvelles'       => (clone $recus)->where('statut', 'nouveau')->count(),
-            'donnees_a_traiter'       => (clone $recus)->whereIn('statut', ['nouveau', 'lu'])->count(),
-            'donnees_traitees'        => (clone $recus)->whereIn('statut', ['traite', 'rejete'])->count(),
-            'donnees_urgentes'        => (clone $recus)->whereIn('statut', ['nouveau', 'lu'])
+                        'donnees_nouvelles'  => (clone $ouverts)->where('statut', 'nouveau')->count(),
+            'donnees_a_traiter'  => (clone $ouverts)->count(),
+            'donnees_urgentes'   => (clone $ouverts)
                 ->whereHas('echange', fn($q) => $q->where('priorite', 'urgente'))->count(),
-            'donnees_envoyees'        => EchangeDonnees::where('expediteur_id', $agent->id)->count(),
+
+            'donnees_a_valider'  => EchangeDonnees::where('validation', 'en_attente')
+                ->whereHas('validations', fn($q) => $q->where('valideur_id', $agent->id)->where('decision', 'en_attente'))
+                ->count(),
+            'retrouves_signales' => EchangeDonnees::where('expediteur_id', $agent->id)
+                ->whereNull('cloture_le')
+                ->whereHas('signalements', fn($q) => $q->where('nature', 'retrouve'))
+                ->count(),
 
             'documents_recus'         => (clone $docsRecus)->count(),
             'documents_a_telecharger' => (clone $docsRecus)->whereNull('telecharge_le')->count(),
@@ -220,8 +239,7 @@ class ProfileController extends Controller
             'labels'    => $mois->map(fn($m) => ucfirst($m->translatedFormat('M Y')))->all(),
             'messages'  => $parMois(Message::whereIn('conversation_id', $conversations)),
             'documents' => $parMois(Document::whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id))),
-            'donnees'   => $parMois(EchangeDonnees::whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id))),
-        ];
+            'donnees'   => $parMois(EchangeDonnees::whereHas('destinataires', fn($q) => $q->where('agent_id', $agent->id)->where('statut', '!=', 'attente'))),        ];
     }
 
     /* ------------------------------------------------------------------ */

@@ -62,6 +62,7 @@ Route::middleware('auth')->group(function () {
         Route::post('donnees/{echange}/statut', [EchangeDonneesController::class, 'statut'])->name('donnees.statut');
         Route::post('/donnees/{echange}/signalements', [EchangeSignalementController::class, 'store']);
         Route::post('/donnees/{echange}/cloturer', [EchangeSignalementController::class, 'cloturer']);
+        Route::post('/donnees/{echange}/export', [EchangeDonneesController::class, 'exporter']);
 
         // Validation des envois vers un autre État (décision signée, transmission des clés, annulation)
         Route::post('donnees/{id}/validation', [ValidationEchangeController::class, 'decider'])->name('donnees.validation');

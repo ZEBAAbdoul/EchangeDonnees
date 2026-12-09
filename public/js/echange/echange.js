@@ -444,6 +444,8 @@
             requete("POST", "/donnees/" + id + "/signalements", charge),
         cloturerDonnees: (id, charge) =>
             requete("POST", "/donnees/" + id + "/cloturer", charge),
+                exporterDonnees: (id) =>
+            requete("POST", "/donnees/" + id + "/export", {}),
     };
 
     /* ------------------------------------------------------------------ */

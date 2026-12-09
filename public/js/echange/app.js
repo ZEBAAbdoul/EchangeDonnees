@@ -1589,7 +1589,7 @@
             const n = $(sel);
             if (n) n.value = "";
         });
-                const clo = $("#don-f-cloture");
+        const clo = $("#don-f-cloture");
         if (clo) clo.value = "actifs";
         const c = $("#don-q-compteur");
         if (c) c.textContent = "";
@@ -2764,6 +2764,35 @@
             });
         }
 
+        // Export PDF (jamais pour Secret) : pour informer des collègues de son État
+        if (window.SedExport && !d.erreur && d.sens === "recu") {
+            const refus = window.SedExport.motifRefus(d);
+            const bPdf = boutonDon(
+                "Exporter en PDF",
+                "btn-outline-info",
+                "fa-file-pdf",
+            );
+            bPdf.disabled = !!refus;
+            bPdf.title =
+                refus ||
+                "Génère un PDF non chiffré à partager avec les agents de votre État qui doivent aussi connaître cette information";
+            bPdf.addEventListener("click", function (ev) {
+                if (
+                    !confirm(
+                        "Exporter cet échange en PDF ?\n\n" +
+                            "Le PDF n'est PAS chiffré. Il portera votre nom et la date, et cet export sera enregistré " +
+                            "dans le journal d'audit.\n\nNe le transmettez qu'à des agents habilités de votre État.",
+                    )
+                )
+                    return;
+                agir(ev.currentTarget, async function () {
+                    await window.SedExport.exporter(d);
+                    toast("PDF généré.", "success");
+                });
+            });
+            actions.appendChild(bPdf);
+        }
+
         // Suivi (expéditeur uniquement)
         const zone = $("#don-detail-suivi-zone");
         const corps = $("#don-detail-suivi tbody");
@@ -3217,6 +3246,8 @@
         "admin.organisme.supprime": "Organisme supprimé",
         "donnees.signalement": "Signalement sur une recherche",
         "donnees.cloture": "Recherche clôturée",
+        "donnees.export": "Export PDF d'un échange",
+        "donnees.export_refuse": "Export refusé (Secret)",
     };
 
     let admAgents = [];

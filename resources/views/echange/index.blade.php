@@ -289,6 +289,11 @@
             onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
         <script src="{{ asset('js/echange/echange-documents.js') }}"></script>
 
+                <script src="{{ asset('js/echange/jspdf.umd.min.js') }}"
+            onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
+        <script src="{{ asset('js/echange/export-pdf.js') }}"
+            onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
+
         <script src="{{ asset('js/echange/app.js') }}" onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))">
         </script>
 

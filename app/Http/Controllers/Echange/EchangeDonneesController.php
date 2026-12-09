@@ -30,6 +30,8 @@ class EchangeDonneesController extends Controller
     private const DISQUE = 'local';
     private const DOSSIER_PHOTOS = 'echange/photos';
     private const DOSSIER_MANDATS = 'echange/mandats';
+    /** Niveau de classification maximal exportable en PDF (3 = Confidentiel) : le Secret ne sort jamais du SED. */
+    private const NIVEAU_MAX_EXPORT = 3;
 
     /** Taille maximale de la photo chiffrée, en Ko (le navigateur la réduit à environ 1 Mo avant chiffrement). */
     private const MAX_PHOTO_KO = 5120;
@@ -439,6 +441,47 @@ class EchangeDonneesController extends Controller
         JournalAudit::noter($agent, 'donnees.' . $data['statut'], $echange);
 
         return response()->json(['statut' => $ligne->statut, 'traite_le' => $ligne->traite_le]);
+    }
+
+        /**
+     * Contrôle et trace l'export PDF d'un échange. Le PDF est fabriqué dans le navigateur (le serveur ne voit
+     * jamais le clair) : cette route est appelée AVANT la création du fichier, et sert de contrôle + audit.
+     */
+    public function exporter(Request $request, EchangeDonnees $echange): JsonResponse
+    {
+        $agent = $this->agentCourant($request);
+
+        // Même règle d'accès que pour la photo : participant de l'échange disposant d'une clé
+        abort_unless(
+            $echange->destinataires()->where('agent_id', $agent->id)->where('statut', '!=', 'attente')->exists(),
+            403,
+            "Vous n'êtes pas destinataire de cet échange."
+        );
+
+        if ((int) $echange->niveau > self::NIVEAU_MAX_EXPORT) {
+            JournalAudit::noter($agent, 'donnees.export_refuse', $echange); // tentative tracée
+            abort(403, "Les échanges classés Secret ne s'exportent pas.");
+        }
+
+        abort_if($echange->estCloture(), 410, "Recherche clôturée : elle n'est plus d'actualité.");
+                abort_if(
+            $echange->expediteur_id === $agent->id,
+            403,
+            "L'émetteur ne peut pas exporter son propre échange."
+        );
+        abort_unless(
+            $echange->destinataires()
+                ->where('agent_id', $agent->id)
+                ->where('role', 'destinataire')
+                ->where('statut', '!=', 'attente')
+                ->exists(),
+            403,
+            "Vous n'êtes pas destinataire de cet échange."
+        );
+
+        JournalAudit::noter($agent, 'donnees.export', $echange);
+
+        return response()->json(['ok' => true]);
     }
 
     /** Forme attendue par ValidationEchange (l'État d'un agent est celui de son organisme). */
