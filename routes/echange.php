@@ -6,6 +6,7 @@ use App\Http\Controllers\Echange\ConversationController;
 use App\Http\Controllers\Echange\DocumentController;
 use App\Http\Controllers\Echange\EchangeController;
 use App\Http\Controllers\Echange\EchangeDonneesController;
+use App\Http\Controllers\Echange\EchangeNotificationController;
 use App\Http\Controllers\Echange\EchangeSignalementController;
 use App\Http\Controllers\Echange\MessageController;
 use App\Http\Controllers\Echange\NotificationController;
@@ -68,6 +69,10 @@ Route::middleware('auth')->group(function () {
         Route::post('donnees/{id}/validation', [ValidationEchangeController::class, 'decider'])->name('donnees.validation');
         Route::post('donnees/{id}/liberer', [ValidationEchangeController::class, 'liberer'])->name('donnees.liberer');
         Route::post('donnees/{id}/annuler', [ValidationEchangeController::class, 'annuler'])->name('donnees.annuler');
+
+        // Signalements reçus (non lus et lus)
+        Route::get('/signalements/notifications', [EchangeNotificationController::class, 'index']);
+        Route::post('/signalements/notifications/lues', [EchangeNotificationController::class, 'marquerLues']);
 
         // Administration (réservée aux agents administrateurs : contrôle dans le contrôleur)
         Route::prefix('admin')->name('admin.')->group(function () {

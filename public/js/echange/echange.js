@@ -444,8 +444,10 @@
             requete("POST", "/donnees/" + id + "/signalements", charge),
         cloturerDonnees: (id, charge) =>
             requete("POST", "/donnees/" + id + "/cloturer", charge),
-                exporterDonnees: (id) =>
+        exporterDonnees: (id) =>
             requete("POST", "/donnees/" + id + "/export", {}),
+                signalementsLus: (ids) =>
+            requete("POST", "/signalements/notifications/lues", { ids: ids }),
     };
 
     /* ------------------------------------------------------------------ */
@@ -515,6 +517,46 @@
             changements: () => Array.from(changes),
         };
     })();
+
+    /* ------------------------------------------------------------------ */
+    /*  Pays (État) de l'émetteur                                          */
+    /* ------------------------------------------------------------------ */
+    // L'annuaire donne l'État de chaque agent (souvent un code) : on affiche le nom du pays.
+    // Un code absent de la table est affiché tel quel ; un nom complet est conservé.
+    const NOMS_PAYS = {
+        BF: "Burkina Faso",
+        BFA: "Burkina Faso",
+        ML: "Mali",
+        MLI: "Mali",
+        NE: "Niger",
+        NER: "Niger",
+        CI: "Côte d'Ivoire",
+        SN: "Sénégal",
+        TG: "Togo",
+        BJ: "Bénin",
+        GH: "Ghana",
+        NG: "Nigeria",
+        TD: "Tchad",
+        MR: "Mauritanie",
+        GN: "Guinée",
+    };
+
+    /** Nom du pays d'un agent de l'annuaire (ou d'un code d'État). Texte brut. */
+    function nomPays(agentOuCode) {
+        if (!agentOuCode) return "";
+        const brut =
+            typeof agentOuCode === "object"
+                ? agentOuCode.etat_nom || agentOuCode.pays || agentOuCode.etat
+                : agentOuCode;
+        const v = String(brut || "").trim();
+        return NOMS_PAYS[v.toUpperCase()] || v;
+    }
+
+    /** Pays de l'émetteur d'un échange ou d'un document (d.expediteur), d'après l'annuaire déjà chargé. */
+    function paysExpediteur(d) {
+        if (!d || !d.expediteur) return "";
+        return nomPays(Confiance.agent(d.expediteur.id) || d.expediteur);
+    }
 
     /* ------------------------------------------------------------------ */
     /*  Messages chiffrés de bout en bout                                  */
@@ -2620,6 +2662,8 @@
             }, // interne (tests)
         },
         empreinte: empreinte,
+        nomPays: nomPays,
+        paysExpediteur: paysExpediteur,
         publierCleSiNecessaire: publierCleSiNecessaire,
 
         signaler: signalerDonnees,

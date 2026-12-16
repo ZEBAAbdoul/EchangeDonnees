@@ -118,7 +118,7 @@
                         </div>
 
                         <p class="small text-muted mt-3 mb-0">
-                            Le mot de passe actuel sera remplacé par le mot de passe par défaut du SED.
+                            Le mot de passe actuel sera remplacé par le mot de passe par défaut du SEI.
                             Les connexions « Se souvenir de moi » de cet utilisateur seront invalidées.
                         </p>
                     </div>

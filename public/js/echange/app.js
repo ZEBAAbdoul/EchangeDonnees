@@ -458,8 +458,8 @@
                     );
                 } else {
                     toast("Trousseau déverrouillé.", "success");
-                    if (vueDemandee() === "trousseau")
-                        location.hash = "#/conversations";
+                                        if (vueDemandee() === "trousseau")
+                        location.hash = ouvrirApres ? "#/echanges" : "#/conversations";
                 }
                 await chargerConversations();
             });
@@ -548,6 +548,9 @@
             if (champ) champ.addEventListener("change", importerSauvegarde);
         });
     }
+
+    /** Nom du pays d'un agent (d'après l'annuaire déjà chargé) ; vide si inconnu. */
+    const paysAgent = (id) => E.nomPays(E.confiance.agent(id));
 
     /* ------------------------------------------------------------------ */
     /*  CONVERSATIONS                                                      */
@@ -645,13 +648,22 @@
                 moi ? "Moi" : m.expediteur ? m.expediteur.nom : "Inconnu",
             ),
         );
-        entete.appendChild(
-            el(
-                "span",
-                "sed-niveau n" + m.niveau,
-                NIVEAUX[m.niveau] || "Niveau " + m.niveau,
-            ),
-        );
+        if (!moi) {
+            const pays = E.paysExpediteur(m);
+            if (pays) {
+                const p = el("span", "small text-info");
+                p.appendChild(el("i", "fas fa-flag me-1"));
+                p.appendChild(document.createTextNode(pays));
+                entete.appendChild(p);
+            }
+        }
+        // entete.appendChild(
+        //     el(
+        //         "span",
+        //         "sed-niveau n" + m.niveau,
+        //         NIVEAUX[m.niveau] || "Niveau " + m.niveau,
+        //     ),
+        // );
         b.appendChild(entete);
 
         if (m.erreur)
@@ -717,6 +729,7 @@
         }
         if (!courante || courante.id !== id) return; // l'utilisateur a changé de conversation entre-temps
         courante.pageFinale = page;
+        majEnteteConversation(); // l'annuaire est chargé à ce stade : les pays s'affichent
 
         if (
             !document.hidden &&
@@ -783,7 +796,10 @@
         if (!titre || !membres) return;
         titre.textContent = nomConversation(courante);
         membres.textContent = (courante.membres || [])
-            .map((m) => m.nom)
+            .map(function (m) {
+                const pays = paysAgent(m.id);
+                return m.nom + (pays ? " (" + pays + ")" : "");
+            })
             .join(", ");
     }
 
@@ -805,6 +821,9 @@
                 "d-flex align-items-center justify-content-between mb-1",
             );
             const nom = el("span", "", m.nom);
+            const paysMembre = paysAgent(m.id);
+            if (paysMembre)
+                nom.appendChild(el("small", "text-info ms-2", paysMembre));
             if (m.id === APP.agent.id)
                 nom.appendChild(
                     el("span", "badge bg-info text-dark ms-2", "moi"),
@@ -868,8 +887,11 @@
                     " " +
                     a.organisme +
                     " " +
+                    E.nomPays(a) +
+                    " " +
                     a.etat
                 ).toLowerCase();
+
                 const cb = el("input", "form-check-input");
                 cb.type = "checkbox";
                 cb.value = a.id;
@@ -984,6 +1006,8 @@
                     " " +
                     a.organisme +
                     " " +
+                    E.nomPays(a) +
+                    " " +
                     a.etat
                 ).toLowerCase();
 
@@ -1091,7 +1115,107 @@
         return n || "document";
     }
 
-    function rendreDocuments(docs) {
+    let documentsListe = []; // dernière liste déchiffrée : recherche et filtres s'appliquent dessus, dans le navigateur
+
+    function filtresDocuments() {
+        const val = (sel) => {
+            const n = $(sel);
+            return n ? n.value : "";
+        };
+        return {
+            termes: normaliser(val("#doc-q")).split(/\s+/).filter(Boolean),
+            sens: val("#doc-f-sens"),
+            niveau: val("#doc-f-niveau"),
+            du: val("#doc-f-du"),
+            au: val("#doc-f-au"),
+        };
+    }
+
+    const filtreDocumentsActif = (f) =>
+        f.termes.length > 0 || !!(f.sens || f.niveau || f.du || f.au);
+
+    function correspondDocument(d, f) {
+        if (f.sens === "a_valider") {
+            if (d.ma_validation === null) return false;
+        } else if (f.sens && d.sens !== f.sens) return false;
+
+        if (f.niveau && String(d.niveau) !== f.niveau) return false;
+
+        if (f.du || f.au) {
+            const t = d.date ? new Date(d.date).getTime() : NaN;
+            if (isNaN(t)) return false;
+            if (f.du && t < new Date(f.du + "T00:00:00").getTime())
+                return false;
+            if (f.au && t > new Date(f.au + "T23:59:59.999").getTime())
+                return false;
+        }
+
+        if (f.termes.length) {
+            // Texte consultable : nom, type, expéditeur, destinataires (calculé une fois par document)
+            if (d._texte === undefined) {
+                d._texte = normaliser(
+                    [
+                        d.erreur ? "" : d.nom,
+                        d.erreur ? "" : d.type,
+                        d.expediteur && d.expediteur.nom,
+                        E.paysExpediteur(d),
+                    ]
+                        .concat(
+                            (d.destinataires || []).map(
+                                (x) => x.agent && x.agent.nom,
+                            ),
+                        )
+                        .join(" "),
+                );
+            }
+            if (!f.termes.every((t) => d._texte.indexOf(t) !== -1))
+                return false;
+        }
+        return true;
+    }
+
+    function reinitialiserFiltresDocuments() {
+        [
+            "#doc-q",
+            "#doc-f-sens",
+            "#doc-f-niveau",
+            "#doc-f-du",
+            "#doc-f-au",
+        ].forEach(function (sel) {
+            const n = $(sel);
+            if (n) n.value = "";
+        });
+        const c = $("#doc-q-compteur");
+        if (c) c.textContent = "";
+    }
+
+    /** Cellule « émetteur » : le nom, avec le pays en petit dessous. */
+    function cellExpediteur(d) {
+        const td = el("td");
+        td.appendChild(
+            el("div", "", d.expediteur ? d.expediteur.nom : "Inconnu"),
+        );
+        const pays = E.paysExpediteur(d);
+        if (pays) {
+            const l = el("div", "small text-info");
+            l.appendChild(el("i", "fas fa-flag me-1"));
+            l.appendChild(document.createTextNode(pays));
+            td.appendChild(l);
+        }
+        return td;
+    }
+
+    function rendreDocuments(liste) {
+        if (liste) documentsListe = liste;
+        const f = filtresDocuments();
+        const docs = documentsListe.filter((d) => correspondDocument(d, f));
+
+        const compteur = $("#doc-q-compteur");
+        if (compteur)
+            compteur.textContent = filtreDocumentsActif(f)
+                ? docs.length + " résultat(s)"
+                : "";
+
         const tbody = $("#table-documents tbody");
         tbody.textContent = "";
 
@@ -1100,7 +1224,9 @@
             const td = el(
                 "td",
                 "text-center text-muted py-4",
-                "Aucun document.",
+                filtreDocumentsActif(f)
+                    ? "Aucun document ne correspond à la recherche."
+                    : "Aucun document.",
             );
             td.colSpan = 7;
             tr.appendChild(td);
@@ -1142,9 +1268,7 @@
             );
             tr.appendChild(tdNiv);
 
-            tr.appendChild(
-                el("td", "", d.expediteur ? d.expediteur.nom : "Inconnu"),
-            );
+            tr.appendChild(cellExpediteur(d));
             tr.appendChild(
                 el(
                     "td",
@@ -1327,6 +1451,29 @@
             agir(ev.currentTarget, ouvrirDocuments);
         });
 
+        // Recherche et filtres de la liste (dans le navigateur, sur les documents déchiffrés)
+        const champQ = $("#doc-q");
+        if (champQ) {
+            let delaiQ = null;
+            champQ.addEventListener("input", function () {
+                clearTimeout(delaiQ);
+                delaiQ = setTimeout(() => rendreDocuments(), 200);
+            });
+            ["#doc-f-sens", "#doc-f-niveau", "#doc-f-du", "#doc-f-au"].forEach(
+                function (sel) {
+                    const n = $(sel);
+                    if (n)
+                        n.addEventListener("change", () => rendreDocuments());
+                },
+            );
+            const razDoc = $("#doc-q-raz");
+            if (razDoc)
+                razDoc.addEventListener("click", function () {
+                    reinitialiserFiltresDocuments();
+                    rendreDocuments();
+                });
+        }
+
         ajouterToutCocher("#doc-agents");
         // L'aperçu (validation requise ou non) se met à jour à chaque (dé)sélection d'un destinataire
         $("#doc-agents").addEventListener("change", () =>
@@ -1446,6 +1593,8 @@
     let apercuUrl = null; // adresse temporaire de l'aperçu
     let photoAffichee = null; // { id, url, octets } : photo déchiffrée du détail
     let mandatChoisi = null; // fichier mandat choisi dans le formulaire
+    let ouvrirApres = new URLSearchParams(location.search).get("ouvrir"); // échange à ouvrir (lien de la cloche)
+    const signalementsMarques = new Set(); // signalements déjà marqués « lus » dans cette session
 
     function vueDonneesPrete() {
         return !!(
@@ -1525,6 +1674,7 @@
             );
         }
         ajouter("Expéditeur", d.expediteur && d.expediteur.nom);
+        ajouter("Pays émetteur", E.paysExpediteur(d));
         (d.destinataires || []).forEach((x) =>
             ajouter("Destinataire", x.agent && x.agent.nom),
         );
@@ -1814,7 +1964,12 @@
             );
             tr.appendChild(tdNiv);
 
-            tr.appendChild(el("td", "", partieConcernee(d)));
+            // « De » : nom + pays de l'émetteur ; « À » (mes envois) : liste des destinataires
+            tr.appendChild(
+                d.sens === "envoye"
+                    ? el("td", "", partieConcernee(d))
+                    : cellExpediteur(d),
+            );
             tr.appendChild(
                 el(
                     "td",
@@ -2633,6 +2788,21 @@
         }
     }
 
+        /** Les signalements affichés dans la fiche sont lus : la cloche de la barre de navigation se met à jour. */
+    function marquerSignalementsLus(d) {
+        const nouveaux = (d.signalements || [])
+            .map((s) => s.id)
+            .filter((id) => !signalementsMarques.has(id));
+        if (!nouveaux.length) return;
+        nouveaux.forEach((id) => signalementsMarques.add(id));
+        E.api
+            .signalementsLus(nouveaux)
+            .then(() => window.dispatchEvent(new Event("sed:signalements-lus")))
+            .catch(function () {
+                nouveaux.forEach((id) => signalementsMarques.delete(id)); // réessai à la prochaine ouverture
+            });
+    }
+
     function rendreDetailDonnee(d) {
         $("#don-detail-contenu").dataset.type = d.type; // titre et champs prennent la couleur du type
         $("#don-detail-vide").classList.add("d-none");
@@ -2669,10 +2839,12 @@
 
         const meta = $("#don-detail-meta");
         meta.textContent = "";
+        const paysEmetteur = d.sens === "envoye" ? "" : E.paysExpediteur(d);
         meta.appendChild(
             document.createTextNode(
                 (d.sens === "envoye" ? "Envoyé par vous · À : " : "De : ") +
                     partieConcernee(d) +
+                    (paysEmetteur ? " (" + paysEmetteur + ")" : "") +
                     (d.date
                         ? " · " + new Date(d.date).toLocaleString("fr-FR")
                         : ""),
@@ -2820,6 +2992,7 @@
             );
             corps.appendChild(tr);
         });
+                marquerSignalementsLus(d);
     }
 
     /** Affiche le détail ; un échange reçu « nouveau » passe automatiquement à « lu ». */
@@ -2872,6 +3045,17 @@
             empreinteDon = empreinte;
             donnees = liste;
             rendreListeDonnees();
+                        // Lien de la cloche (?ouvrir=<id>) : on sélectionne l'échange dès que la liste est déchiffrée
+            if (ouvrirApres) {
+                const cible = donnees.find((x) => x.id === ouvrirApres);
+                if (cible) {
+                    ouvrirApres = null;
+                    sensDon = cible.sens === "a_valider" ? "a_valider" : cible.sens === "envoye" ? "envoye" : "recu";
+                    await afficherDonnee(cible.id);
+                    history.replaceState(null, "", location.pathname + "#/echanges"); // retire ?ouvrir de l'adresse
+                    return;
+                }
+            }
             const courant = donnees.find((x) => x.id === donneeCourante);
             if (courant && $("#don-formulaire").classList.contains("d-none"))
                 rendreDetailDonnee(courant);
@@ -2988,8 +3172,11 @@
                     " " +
                     a.organisme +
                     " " +
+                    E.nomPays(a) +
+                    " " +
                     a.etat
                 ).toLowerCase();
+
                 const cb = el("input", "form-check-input");
                 cb.type = "checkbox";
                 cb.value = a.id;
@@ -3792,6 +3979,50 @@
     }
 
     /* ------------------------------------------------------------------ */
+/*  Résumé déchiffré pour la cloche de la barre de navigation          */
+/* ------------------------------------------------------------------ */
+let cacheCloche = null; // promesse de la liste déchiffrée, gardée 30 s
+
+async function listePourCloche() {
+    if (donnees.length) return donnees;
+    if (!cacheCloche) {
+        cacheCloche = E.donnees.lister();
+        setTimeout(function () { cacheCloche = null; }, 30000);
+    }
+    return cacheCloche;
+}
+
+window.sedResumeEchange = async function (echangeId, signalementId) {
+    if (!E.trousseau.estOuvert()) return null;
+    const d = (await listePourCloche()).find((x) => x.id === echangeId);
+    if (!d || d.erreur) return null;
+
+    const sc = schemaDe(d.type);
+    // Valeur du premier champ dont la clé ou le libellé correspond
+    const champ = function (re) {
+        const c = sc.champs.find((c) => re.test(normaliser(c.cle)) || re.test(normaliser(c.libelle)));
+        return c && d.champs[c.cle] ? String(d.champs[c.cle]) : "";
+    };
+
+    let cible;
+if (d.type === "vehicule") {
+    cible = champ(/immatriculation|plaque/);
+} else {
+    // NOM Prénom(s) ; si un champ « nom complet » existe, il est utilisé tel quel
+    const complet = champ(/nom complet/);
+    cible = complet || [champ(/^nom/), champ(/prenom/)].filter(Boolean).join(" ");
+}
+cible = cible || d.objet || "";
+    const sig = (d.signalements || []).find((s) => s.id === signalementId);
+
+    return {
+        cible: cible,
+        motif: champ(/motif/),
+        texte: sig && !sig.erreur ? sig.texte : "",
+    };
+};
+
+    /* ------------------------------------------------------------------ */
     /*  Synchronisation périodique (en attendant un canal temps réel)      */
     /* ------------------------------------------------------------------ */
     function demarrerSync() {
@@ -3836,9 +4067,12 @@
         document.addEventListener("trousseau:etat", function (ev) {
             rendreTrousseau();
             if (!ev.detail.ouvert) {
+                cacheCloche = null;
                 dernierIdAffiche = null;
                 $("#msg-texte").value = "";
                 if (vueDocumentsPrete()) {
+                    documentsListe = [];
+                    reinitialiserFiltresDocuments();
                     $("#table-documents tbody").textContent = "";
                     $("#doc-agents").textContent = "";
                     const apercuDoc = $("#doc-apercu-envoi");
@@ -3862,6 +4096,7 @@
                         "Trousseau verrouillé : déverrouillez-le pour lire les messages.",
                     );
             } else {
+                window.dispatchEvent(new Event("sed:trousseau-ouvert"));
                 if (courante)
                     chargerMessages(true).catch(function (e) {
                         toast(e.message, "error");

@@ -85,7 +85,7 @@
                                id="nom_site" name="nom_site"
                                value="{{ old('nom_site', $parametres->nom_site ?? '') }}"
                                maxlength="150"
-                               placeholder="Ex: SED : Système d’Échange d’Informations de l’AES" required>
+                               placeholder="Ex: SEI : Système d’Échange d’Informations de l’AES" required>
                         @error('nom_site')
                             <div class="invalid-feedback">{{ $message }}</div>
                         @enderror

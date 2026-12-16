@@ -5,11 +5,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0a3a8a">
-    <title>@yield('title', 'SED — Système d’Échange d’Informations')</title>
+    <title>@yield('title', 'SEI — Système d’Échange d’Informations')</title>
 
     @php
-        $nomSite = 'SED — Système d’Échange d’Informations';
-        $descSite = 'SED, Système d’Échange d’Informations : plateformes en ligne, actualités, documents et contacts.';
+        $nomSite = 'SEI — Système d’Échange d’Informations';
+        $descSite = 'SEI, Système d’Échange d’Informations : plateformes en ligne, actualités, documents et contacts.';
         // Ligne affichée sous le nom dans le bandeau : à adapter
         $tutelle = $param_site->tutelle ?? 'Ministère de la Sécurité';
         $logo = !empty($param_site->logo_url) ? asset($param_site->logo_url) : null;
@@ -388,9 +388,9 @@
             <div class="sed-wrap sed-band-in">
                 <a href="{{ url('/') }}" class="sed-band-logo" aria-label="Accueil">
                     @if ($logo)
-                        <img src="{{ $logo }}" alt="Logo du SED">
+                        <img src="{{ $logo }}" alt="Logo du SEI">
                     @else
-                        <span class="sed-mono" aria-hidden="true">SED</span>
+                        <span class="sed-mono" aria-hidden="true">SEI</span>
                     @endif
                 </a>
                 <p class="sed-band-name">
@@ -450,7 +450,7 @@
                 @if ($logo)
                     <img src="{{ $logo }}" alt="">
                 @endif
-                SED
+                SEI
             </a>
 
             <button class="sed-burger" id="sedBurger" type="button" aria-label="Ouvrir le menu" aria-expanded="false"
@@ -564,7 +564,7 @@
         </div>
 
         <div class="sed-wrap sed-copy">
-            <p>© {{ date('Y') }} SED — Système d’Échange d’Informations. Tous droits réservés.</p>
+            <p>© {{ date('Y') }} SEI — Système d’Échange d’Informations. Tous droits réservés.</p>
             <a href="{{ url('/mentions_legale') }}">Mentions légales</a>
         </div>
     </footer>

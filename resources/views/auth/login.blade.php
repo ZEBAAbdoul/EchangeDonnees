@@ -833,12 +833,12 @@
                 <span class="orbit o2"></span>
                 <div class="logo-box">
                     <img src="{{ asset('images/logo.png') }}" alt="Logo SED"
-                        onerror="this.src='https://placehold.co/360x360/0a192f/00d4ff?text=SED'">
+                        onerror="this.src='https://placehold.co/360x360/0a192f/00d4ff?text=SEI'">
                 </div>
                 <span class="scan"></span>
             </div>
 
-            <div class="brand-title" id="titre">SEI</div>
+            <div class="brand-title" id="titre">AES 24/7</div>
             <div class="brand-sub" id="sub">Système d'Échange d'Informations</div>
 
             <div class="ticker" id="ticker">
@@ -918,9 +918,9 @@
             </form>
 
             <div class="footer">
-                <i class="fas fa-shield-alt"></i> PORTAIL D'ACCÈS SÉCURISÉ — SED<br>
+                <i class="fas fa-shield-alt"></i> PORTAIL D'ACCÈS SÉCURISÉ — SEI<br>
                 <a href="#">Mentions légales</a> • <a href="#">Aide</a> • <a href="#">Contact</a>
-                <div class="ver">SED v1.0.0 — Connexion chiffrée TLS 1.3</div>
+                <div class="ver">SEI v1.0.0 — Connexion chiffrée TLS 1.3</div>
             </div>
         </section>
     </main>

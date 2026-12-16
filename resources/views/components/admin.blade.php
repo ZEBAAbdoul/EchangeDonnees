@@ -605,7 +605,7 @@
 <body class="hold-transition sidebar-mini layout-fixed {{ Auth::user()->mode }}-mode">
 
         @include('components.partials.sed-nasa')
-
+        
 
     <!-- Fond animé (identique à la page de connexion) -->
     <div class="sed-bg" aria-hidden="true">
@@ -719,7 +719,7 @@
 
         <footer class="main-footer">
             <strong>Copyright &copy; {{ date('Y') }} <a href="{{ url('/') }}" target="_blank"
-                    rel="noopener">SED</a>.</strong>
+                    rel="noopener">SEI</a>.</strong>
             Système d'Échange d'Informations. Tous droits réservés.
             <div class="float-right d-none d-sm-inline-block">
                 <b>Version</b> 1.0.0

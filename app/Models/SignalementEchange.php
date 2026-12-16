@@ -21,6 +21,7 @@ class SignalementEchange extends Model
 
         protected $casts = [
         'cles' => 'array',
+        'lus'  => 'array',
     ];
 
     public function echange(): BelongsTo
