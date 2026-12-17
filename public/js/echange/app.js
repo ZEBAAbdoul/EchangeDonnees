@@ -458,8 +458,10 @@
                     );
                 } else {
                     toast("Trousseau déverrouillé.", "success");
-                                        if (vueDemandee() === "trousseau")
-                        location.hash = ouvrirApres ? "#/echanges" : "#/conversations";
+                    if (vueDemandee() === "trousseau")
+                        location.hash = ouvrirApres
+                            ? "#/echanges"
+                            : "#/conversations";
                 }
                 await chargerConversations();
             });
@@ -550,7 +552,64 @@
     }
 
     /** Nom du pays d'un agent (d'après l'annuaire déjà chargé) ; vide si inconnu. */
-    const paysAgent = (id) => E.nomPays(E.confiance.agent(id));
+    const CODES_PAYS = {
+        bf: "bf",
+        bfa: "bf",
+        "burkina faso": "bf",
+        ml: "ml",
+        mli: "ml",
+        mali: "ml",
+        ne: "ne",
+        ner: "ne",
+        niger: "ne",
+        ci: "ci",
+        "cote d'ivoire": "ci",
+        sn: "sn",
+        senegal: "sn",
+        tg: "tg",
+        togo: "tg",
+        bj: "bj",
+        benin: "bj",
+        gh: "gh",
+        ghana: "gh",
+        ng: "ng",
+        nigeria: "ng",
+        td: "td",
+        tchad: "td",
+        mr: "mr",
+        mauritanie: "mr",
+        gn: "gn",
+        guinee: "gn",
+    };
+
+    /** Nom précédé du drapeau. « personne » : agent, expéditeur... ({ id, etat }). */
+    function nomAvecDrapeau(personne, texte, balise, classes) {
+        const n = el(balise || "span", classes);
+        const a = (personne && E.confiance.agent(personne.id)) || personne;
+        const code =
+            a &&
+            [a.etat_code, a.etat, a.pays, a.etat_nom]
+                .map((v) => CODES_PAYS[normaliser(v).trim()])
+                .find(Boolean);
+        if (code) {
+            const img = el("img", "sed-drapeau");
+            img.style.cssText =
+                "width:1.35em;height:1em;margin-right:.45em;vertical-align:-.12em;border-radius:2px;flex:none";
+            img.src = (APP.drapeaux || "/images/drapeaux/") + code + ".svg";
+            img.alt = img.title = E.nomPays(a);
+            n.appendChild(img);
+        }
+        n.appendChild(document.createTextNode(texte || a?.nom || "Inconnu"));
+        return n;
+    }
+
+    /** Plusieurs noms, chacun avec son drapeau, séparés par des virgules. */
+    function ajouterNoms(cible, personnes) {
+        personnes.forEach(function (p, i) {
+            if (i) cible.appendChild(document.createTextNode(", "));
+            cible.appendChild(nomAvecDrapeau(p, p.nom));
+        });
+    }
 
     /* ------------------------------------------------------------------ */
     /*  CONVERSATIONS                                                      */
@@ -561,6 +620,14 @@
             .filter((m) => m.id !== APP.agent.id)
             .map((m) => m.nom);
         return autres.length ? autres.join(", ") : "Moi-même";
+    }
+
+    function titreConversation(cible, c) {
+        const autres = (c.membres || []).filter((m) => m.id !== APP.agent.id);
+        cible.textContent = "";
+        if (c.titre || !autres.length) cible.textContent = nomConversation(c);
+        else ajouterNoms(cible, autres);
+        return cible;
     }
 
     function rendreListe() {
@@ -585,7 +652,7 @@
                     (courante && courante.id === c.id ? " active" : ""),
             );
             b.type = "button";
-            b.appendChild(el("strong", "", nomConversation(c)));
+            b.appendChild(titreConversation(el("strong"), c));
             const nonLus = nonLusParConv[c.id] || 0;
             if (nonLus)
                 b.appendChild(
@@ -642,21 +709,12 @@
 
         const entete = el("div", "d-flex align-items-center gap-2");
         entete.appendChild(
-            el(
+            nomAvecDrapeau(
+                m.expediteur,
+                moi ? "Moi" : m.expediteur?.nom,
                 "strong",
-                "",
-                moi ? "Moi" : m.expediteur ? m.expediteur.nom : "Inconnu",
             ),
         );
-        if (!moi) {
-            const pays = E.paysExpediteur(m);
-            if (pays) {
-                const p = el("span", "small text-info");
-                p.appendChild(el("i", "fas fa-flag me-1"));
-                p.appendChild(document.createTextNode(pays));
-                entete.appendChild(p);
-            }
-        }
         // entete.appendChild(
         //     el(
         //         "span",
@@ -794,13 +852,9 @@
         const titre = $("#conv-titre");
         const membres = $("#conv-membres");
         if (!titre || !membres) return;
-        titre.textContent = nomConversation(courante);
-        membres.textContent = (courante.membres || [])
-            .map(function (m) {
-                const pays = paysAgent(m.id);
-                return m.nom + (pays ? " (" + pays + ")" : "");
-            })
-            .join(", ");
+        titreConversation(titre, courante);
+        membres.textContent = "";
+        ajouterNoms(membres, courante.membres || []);
     }
 
     function fermerPanneauParticipants() {
@@ -820,10 +874,8 @@
                 "li",
                 "d-flex align-items-center justify-content-between mb-1",
             );
-            const nom = el("span", "", m.nom);
-            const paysMembre = paysAgent(m.id);
-            if (paysMembre)
-                nom.appendChild(el("small", "text-info ms-2", paysMembre));
+            const nom = nomAvecDrapeau(m, m.nom);
+
             if (m.id === APP.agent.id)
                 nom.appendChild(
                     el("span", "badge bg-info text-dark ms-2", "moi"),
@@ -897,16 +949,14 @@
                 cb.value = a.id;
                 cb.id = "pc-" + a.id;
                 cb.disabled = !a.cle_chiffrement;
-                const lab = el(
-                    "label",
-                    "form-check-label",
+                const lab = nomAvecDrapeau(
+                    a,
                     a.nom +
                         " — " +
                         a.organisme +
-                        " (" +
-                        a.etat +
-                        ")" +
                         (a.cle_chiffrement ? "" : " · pas encore de clé"),
+                    "label",
+                    "form-check-label",
                 );
                 lab.htmlFor = cb.id;
                 item.append(cb, lab);
@@ -1017,16 +1067,14 @@
                 cb.id = "nc-" + a.id;
                 cb.disabled = !a.cle_chiffrement;
 
-                const lab = el(
-                    "label",
-                    "form-check-label",
+                const lab = nomAvecDrapeau(
+                    a,
                     a.nom +
                         " — " +
                         a.organisme +
-                        " (" +
-                        a.etat +
-                        ")" +
                         (a.cle_chiffrement ? "" : " · pas encore de clé"),
+                    "label",
+                    "form-check-label",
                 );
                 lab.htmlFor = cb.id;
 
@@ -1191,17 +1239,23 @@
 
     /** Cellule « émetteur » : le nom, avec le pays en petit dessous. */
     function cellExpediteur(d) {
-        const td = el("td");
-        td.appendChild(
-            el("div", "", d.expediteur ? d.expediteur.nom : "Inconnu"),
-        );
-        const pays = E.paysExpediteur(d);
-        if (pays) {
-            const l = el("div", "small text-info");
-            l.appendChild(el("i", "fas fa-flag me-1"));
-            l.appendChild(document.createTextNode(pays));
-            td.appendChild(l);
-        }
+        const td = el("td", "text-nowrap");
+        td.appendChild(nomAvecDrapeau(d.expediteur, d.expediteur?.nom, "div"));
+        return td;
+    }
+
+    /** Cellule « À » : chaque destinataire avec son drapeau, un par ligne (2 au maximum, puis « +n »). */
+    function cellDestinataires(d) {
+        const td = el("td", "text-nowrap");
+        const liste = (d.destinataires || []).map((x) => x.agent);
+        if (!liste.length) td.textContent = "—";
+        liste
+            .slice(0, 2)
+            .forEach((a) => td.appendChild(nomAvecDrapeau(a, a.nom, "div")));
+        if (liste.length > 2)
+            td.appendChild(
+                el("div", "small text-muted", "+" + (liste.length - 2)),
+            );
         return td;
     }
 
@@ -1387,16 +1441,14 @@
                 cb.id = "dc-" + a.id;
                 cb.disabled = !a.cle_chiffrement;
 
-                const lab = el(
-                    "label",
-                    "form-check-label",
+                const lab = nomAvecDrapeau(
+                    a,
                     a.nom +
                         " — " +
                         a.organisme +
-                        " (" +
-                        a.etat +
-                        ")" +
                         (a.cle_chiffrement ? "" : " · pas encore de clé"),
+                    "label",
+                    "form-check-label",
                 );
                 lab.htmlFor = cb.id;
 
@@ -1966,9 +2018,7 @@
 
             // « De » : nom + pays de l'émetteur ; « À » (mes envois) : liste des destinataires
             tr.appendChild(
-                d.sens === "envoye"
-                    ? el("td", "", partieConcernee(d))
-                    : cellExpediteur(d),
+                d.sens === "envoye" ? cellDestinataires(d) : cellExpediteur(d),
             );
             tr.appendChild(
                 el(
@@ -2788,7 +2838,7 @@
         }
     }
 
-        /** Les signalements affichés dans la fiche sont lus : la cloche de la barre de navigation se met à jour. */
+    /** Les signalements affichés dans la fiche sont lus : la cloche de la barre de navigation se met à jour. */
     function marquerSignalementsLus(d) {
         const nouveaux = (d.signalements || [])
             .map((s) => s.id)
@@ -2839,17 +2889,23 @@
 
         const meta = $("#don-detail-meta");
         meta.textContent = "";
-        const paysEmetteur = d.sens === "envoye" ? "" : E.paysExpediteur(d);
         meta.appendChild(
             document.createTextNode(
-                (d.sens === "envoye" ? "Envoyé par vous · À : " : "De : ") +
-                    partieConcernee(d) +
-                    (paysEmetteur ? " (" + paysEmetteur + ")" : "") +
-                    (d.date
-                        ? " · " + new Date(d.date).toLocaleString("fr-FR")
-                        : ""),
+                d.sens === "envoye" ? "Envoyé par vous · À : " : "De : ",
             ),
         );
+        ajouterNoms(
+            meta,
+            d.sens === "envoye"
+                ? (d.destinataires || []).map((x) => x.agent)
+                : [d.expediteur],
+        );
+        if (d.date)
+            meta.appendChild(
+                document.createTextNode(
+                    " · " + new Date(d.date).toLocaleString("fr-FR"),
+                ),
+            );
         if (d.signatureValide === false) {
             meta.appendChild(
                 el(
@@ -2975,7 +3031,7 @@
         );
         (d.destinataires || []).forEach(function (x) {
             const tr = el("tr");
-            tr.appendChild(el("td", "", x.agent.nom));
+            tr.appendChild(nomAvecDrapeau(x.agent, x.agent.nom, "td"));
             const tdS = el("td");
             tdS.appendChild(badgeStatut(x.statut));
             tr.appendChild(tdS);
@@ -2992,7 +3048,7 @@
             );
             corps.appendChild(tr);
         });
-                marquerSignalementsLus(d);
+        marquerSignalementsLus(d);
     }
 
     /** Affiche le détail ; un échange reçu « nouveau » passe automatiquement à « lu ». */
@@ -3045,14 +3101,23 @@
             empreinteDon = empreinte;
             donnees = liste;
             rendreListeDonnees();
-                        // Lien de la cloche (?ouvrir=<id>) : on sélectionne l'échange dès que la liste est déchiffrée
+            // Lien de la cloche (?ouvrir=<id>) : on sélectionne l'échange dès que la liste est déchiffrée
             if (ouvrirApres) {
                 const cible = donnees.find((x) => x.id === ouvrirApres);
                 if (cible) {
                     ouvrirApres = null;
-                    sensDon = cible.sens === "a_valider" ? "a_valider" : cible.sens === "envoye" ? "envoye" : "recu";
+                    sensDon =
+                        cible.sens === "a_valider"
+                            ? "a_valider"
+                            : cible.sens === "envoye"
+                              ? "envoye"
+                              : "recu";
                     await afficherDonnee(cible.id);
-                    history.replaceState(null, "", location.pathname + "#/echanges"); // retire ?ouvrir de l'adresse
+                    history.replaceState(
+                        null,
+                        "",
+                        location.pathname + "#/echanges",
+                    ); // retire ?ouvrir de l'adresse
                     return;
                 }
             }
@@ -3182,16 +3247,14 @@
                 cb.value = a.id;
                 cb.id = "dn-" + a.id;
                 cb.disabled = !a.cle_chiffrement;
-                const lab = el(
-                    "label",
-                    "form-check-label",
+                const lab = nomAvecDrapeau(
+                    a,
                     a.nom +
                         " — " +
                         a.organisme +
-                        " (" +
-                        a.etat +
-                        ")" +
                         (a.cle_chiffrement ? "" : " · pas encore de clé"),
+                    "label",
+                    "form-check-label",
                 );
                 lab.htmlFor = cb.id;
                 item.append(cb, lab);
@@ -3979,48 +4042,56 @@
     }
 
     /* ------------------------------------------------------------------ */
-/*  Résumé déchiffré pour la cloche de la barre de navigation          */
-/* ------------------------------------------------------------------ */
-let cacheCloche = null; // promesse de la liste déchiffrée, gardée 30 s
+    /*  Résumé déchiffré pour la cloche de la barre de navigation          */
+    /* ------------------------------------------------------------------ */
+    let cacheCloche = null; // promesse de la liste déchiffrée, gardée 30 s
 
-async function listePourCloche() {
-    if (donnees.length) return donnees;
-    if (!cacheCloche) {
-        cacheCloche = E.donnees.lister();
-        setTimeout(function () { cacheCloche = null; }, 30000);
+    async function listePourCloche() {
+        if (donnees.length) return donnees;
+        if (!cacheCloche) {
+            cacheCloche = E.donnees.lister();
+            setTimeout(function () {
+                cacheCloche = null;
+            }, 30000);
+        }
+        return cacheCloche;
     }
-    return cacheCloche;
-}
 
-window.sedResumeEchange = async function (echangeId, signalementId) {
-    if (!E.trousseau.estOuvert()) return null;
-    const d = (await listePourCloche()).find((x) => x.id === echangeId);
-    if (!d || d.erreur) return null;
+    window.sedResumeEchange = async function (echangeId, signalementId) {
+        if (!E.trousseau.estOuvert()) return null;
+        const d = (await listePourCloche()).find((x) => x.id === echangeId);
+        if (!d || d.erreur) return null;
 
-    const sc = schemaDe(d.type);
-    // Valeur du premier champ dont la clé ou le libellé correspond
-    const champ = function (re) {
-        const c = sc.champs.find((c) => re.test(normaliser(c.cle)) || re.test(normaliser(c.libelle)));
-        return c && d.champs[c.cle] ? String(d.champs[c.cle]) : "";
+        const sc = schemaDe(d.type);
+        // Valeur du premier champ dont la clé ou le libellé correspond
+        const champ = function (re) {
+            const c = sc.champs.find(
+                (c) =>
+                    re.test(normaliser(c.cle)) ||
+                    re.test(normaliser(c.libelle)),
+            );
+            return c && d.champs[c.cle] ? String(d.champs[c.cle]) : "";
+        };
+
+        let cible;
+        if (d.type === "vehicule") {
+            cible = champ(/immatriculation|plaque/);
+        } else {
+            // NOM Prénom(s) ; si un champ « nom complet » existe, il est utilisé tel quel
+            const complet = champ(/nom complet/);
+            cible =
+                complet ||
+                [champ(/^nom/), champ(/prenom/)].filter(Boolean).join(" ");
+        }
+        cible = cible || d.objet || "";
+        const sig = (d.signalements || []).find((s) => s.id === signalementId);
+
+        return {
+            cible: cible,
+            motif: champ(/motif/),
+            texte: sig && !sig.erreur ? sig.texte : "",
+        };
     };
-
-    let cible;
-if (d.type === "vehicule") {
-    cible = champ(/immatriculation|plaque/);
-} else {
-    // NOM Prénom(s) ; si un champ « nom complet » existe, il est utilisé tel quel
-    const complet = champ(/nom complet/);
-    cible = complet || [champ(/^nom/), champ(/prenom/)].filter(Boolean).join(" ");
-}
-cible = cible || d.objet || "";
-    const sig = (d.signalements || []).find((s) => s.id === signalementId);
-
-    return {
-        cible: cible,
-        motif: champ(/motif/),
-        texte: sig && !sig.erreur ? sig.texte : "",
-    };
-};
 
     /* ------------------------------------------------------------------ */
     /*  Synchronisation périodique (en attendant un canal temps réel)      */
