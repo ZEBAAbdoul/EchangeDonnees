@@ -130,6 +130,23 @@
             <!-- Cloche : inscriptions en cours -->
             @include('echange.partials.cloche')
 
+            <!-- Drapeau du pays de l'utilisateur connecté -->
+            @php
+                $etatNav = \App\Models\Agent::with('organisme.etat')->where('user_id', $user->id)->first()?->organisme
+                    ?->etat;
+
+                $codeEtat = strtolower(trim($etatNav?->code ?? ''));
+                $codeDrapeau = ['bfa' => 'bf', 'mli' => 'ml', 'ner' => 'ne'][$codeEtat] ?? $codeEtat;
+            @endphp
+
+            @if ($codeDrapeau && file_exists(public_path("images/drapeaux/{$codeDrapeau}.svg")))
+                <li class="nav-item d-flex align-items-center px-2">
+                    <img src="{{ asset("images/drapeaux/{$codeDrapeau}.svg") }}" alt="{{ $etatNav->nom }}"
+                        title="{{ $etatNav->nom }}"
+                        style="width: 27px; height: 20px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 212, 255, .45);">
+                </li>
+            @endif
+
 
             <!-- Menu utilisateur -->
             <li class="nav-item dropdown user-menu">

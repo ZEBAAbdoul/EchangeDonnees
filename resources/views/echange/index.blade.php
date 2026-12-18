@@ -11,6 +11,7 @@
 
     @section('title', 'Échanges sécurisés')
 
+
     {{-- Messages flash --}}
     @foreach (['success' => ['check-circle', 'success'], 'warning' => ['exclamation-triangle', 'warning'], 'error' => ['exclamation-circle', 'danger']] as $clef => [$icone, $classe])
         @if (session($clef))
@@ -240,6 +241,7 @@
     'agent' => [
         'id' => (string) $agent->id,
         'nom' => $agent->nom,
+        'drapeaux' => asset('images/drapeaux') . '/',
     ],
 ]);
 
@@ -289,13 +291,13 @@
             onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
         <script src="{{ asset('js/echange/echange-documents.js') }}"></script>
 
-                <script src="{{ asset('js/echange/jspdf.umd.min.js') }}"
+        <script src="{{ asset('js/echange/jspdf.umd.min.js') }}"
             onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
         <script src="{{ asset('js/echange/export-pdf.js') }}"
             onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
 
-        <script src="{{ asset('js/echange/app.js') }}" onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))">
-        </script>
+        <script src="{{ asset('js/echange/app.js') }}"
+            onerror="sedErreur('Fichier introuvable : ' + this.getAttribute('src'))"></script>
 
         <script>
             window.addEventListener('load', function() {
