@@ -611,6 +611,18 @@
         });
     }
 
+    /** Libellé d'un agent dans les listes à cocher : « Pays · Nom — Organisme ». */
+    /** Libellé d'un agent dans les listes à cocher : « Nom — Organisme (BF) ». */
+    function libelleAgent(a) {
+        return (
+            a.nom +
+            " — " +
+            a.organisme +
+            (a.etat ? " (" + a.etat + ")" : "") +
+            (a.cle_chiffrement ? "" : " · pas encore de clé")
+        );
+    }
+
     /* ------------------------------------------------------------------ */
     /*  CONVERSATIONS                                                      */
     /* ------------------------------------------------------------------ */
@@ -951,10 +963,7 @@
                 cb.disabled = !a.cle_chiffrement;
                 const lab = nomAvecDrapeau(
                     a,
-                    a.nom +
-                        " — " +
-                        a.organisme +
-                        (a.cle_chiffrement ? "" : " · pas encore de clé"),
+                    libelleAgent(a),
                     "label",
                     "form-check-label",
                 );
@@ -1069,10 +1078,7 @@
 
                 const lab = nomAvecDrapeau(
                     a,
-                    a.nom +
-                        " — " +
-                        a.organisme +
-                        (a.cle_chiffrement ? "" : " · pas encore de clé"),
+                    libelleAgent(a),
                     "label",
                     "form-check-label",
                 );
@@ -1432,6 +1438,8 @@
                     " " +
                     a.organisme +
                     " " +
+                    E.nomPays(a) +
+                    " " +
                     a.etat
                 ).toLowerCase();
 
@@ -1443,10 +1451,7 @@
 
                 const lab = nomAvecDrapeau(
                     a,
-                    a.nom +
-                        " — " +
-                        a.organisme +
-                        (a.cle_chiffrement ? "" : " · pas encore de clé"),
+                    libelleAgent(a),
                     "label",
                     "form-check-label",
                 );
@@ -3249,10 +3254,7 @@
                 cb.disabled = !a.cle_chiffrement;
                 const lab = nomAvecDrapeau(
                     a,
-                    a.nom +
-                        " — " +
-                        a.organisme +
-                        (a.cle_chiffrement ? "" : " · pas encore de clé"),
+                    libelleAgent(a),
                     "label",
                     "form-check-label",
                 );
